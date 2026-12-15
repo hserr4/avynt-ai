@@ -51,10 +51,10 @@
 
 @layer base {
   * {
-    @apply border-[var(--border)];
+    border-color: hsl(var(--border));
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-white text-foreground dark:bg-gray-900 dark:text-white;
     font-feature-settings: "rlig" 1, "calt" 0;
   }
 }
