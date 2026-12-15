@@ -1,0 +1,170 @@
+# =============================================================================
+# AVYNT AI — Docker Compose (monorepo)
+# Implantação gerenciada exclusivamente pelo Coolify.
+# Cada serviço é um recurso independente no projeto "AVYNT AI".
+# =============================================================================
+
+services:
+  # -------------------------------------------------------------------------
+  # Banco de dados — persistência do Orchestrator API
+  # -------------------------------------------------------------------------
+  avynt-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-avynt}
+      POSTGRES_DB: ${POSTGRES_DB:-avynt_orchestrator}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - avynt-orchestrator-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-avynt} -d ${POSTGRES_DB:-avynt_orchestrator}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - avynt-net
+
+  # -------------------------------------------------------------------------
+  # FreeLLMAPI — gateway de modelos de IA
+  # -------------------------------------------------------------------------
+  avynt-freellmapi:
+    image: ghcr.io/tashfeenahmed/freellmapi:latest
+    restart: unless-stopped
+    environment:
+      FREELLMAPI_KEY: ${FREELLMAPI_API_KEY}
+    volumes:
+      - avynt-freellmapi-db:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3001/v1/models"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - avynt-net
+
+  # -------------------------------------------------------------------------
+  # Hermes — agente persistente com memória
+  # -------------------------------------------------------------------------
+  avynt-hermes:
+    image: node:20-alpine
+    restart: unless-stopped
+    working_dir: /app
+    environment:
+      HERMES_HOME: ${HERMES_HOME:-/data/hermes}
+      OPENAI_BASE_URL: ${FREELLMAPI_URL}
+      OPENAI_API_KEY: ${FREELLMAPI_API_KEY}
+    volumes:
+      - avynt-hermes-memory:${HERMES_HOME:-/data/hermes}
+    command: sh -c "npm install -g hermes-agent@latest && hermes setup --portal || true"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3000/health || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+    depends_on:
+      avynt-freellmapi:
+        condition: service_healthy
+    networks:
+      - avynt-net
+
+  # -------------------------------------------------------------------------
+  # RuFlo — orquestrador multiagente
+  # -------------------------------------------------------------------------
+  avynt-ruflo:
+    image: node:20-alpine
+    restart: unless-stopped
+    working_dir: /app
+    environment:
+      RUFLO_MODEL_PROVIDER: ${RUFLO_MODEL_PROVIDER:-freellmapi}
+      RUFLO_LLM_BASE_URL: ${FREELLMAPI_URL}
+      OPENAI_API_KEY: ${FREELLMAPI_API_KEY}
+    volumes:
+      - avynt-ruflo-memory:/data/ruflo
+    command: sh -c "npm install ruflo@latest && npx ruflo mcp start"
+    healthcheck:
+      test: ["CMD-SHELL", "npx ruflo --version >/dev/null 2>&1 || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+    depends_on:
+      avynt-freellmapi:
+        condition: service_healthy
+    networks:
+      - avynt-net
+
+  # -------------------------------------------------------------------------
+  # OpenHands Agent Server — motor de execução técnica
+  # -------------------------------------------------------------------------
+  avynt-openhand:
+    image: docker.io/openhands/agent-server:latest
+    restart: unless-stopped
+    environment:
+      OH_SESSION_API_KEYS_0: ${OH_SESSION_API_KEYS_0}
+      OH_SECRET_KEY: ${OH_SECRET_KEY}
+      OH_WORKSPACE_DIR: /workspace
+    volumes:
+      - avynt-openhand-workspace:/workspace
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - avynt-net
+
+  # -------------------------------------------------------------------------
+  # AVYNT Orchestrator API — backend central de integração e controle
+  # -------------------------------------------------------------------------
+  avynt-orchestrator:
+    build:
+      context: ./apps/orchestrator-api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+      NEXTAUTH_URL: ${NEXTAUTH_URL}
+      OH_SESSION_API_KEYS_0: ${OH_SESSION_API_KEYS_0}
+      OH_SECRET_KEY: ${OH_SECRET_KEY}
+      FREELLMAPI_URL: ${FREELLMAPI_URL}
+      FREELLMAPI_API_KEY: ${FREELLMAPI_API_KEY}
+      HERMES_HOME: ${HERMES_HOME:-/data/hermes}
+      OPENAI_BASE_URL: ${FREELLMAPI_URL}
+      OPENAI_API_KEY: ${FREELLMAPI_API_KEY}
+      RUFLO_MODEL_PROVIDER: ${RUFLO_MODEL_PROVIDER:-freellmapi}
+      RUFLO_LLM_BASE_URL: ${FREELLMAPI_URL}
+      ORCHESTRATOR_PORT: ${ORCHESTRATOR_PORT:-3000}
+      ORCHESTRATOR_URL: ${ORCHESTRATOR_URL}
+      NODE_ENV: ${NODE_ENV:-production}
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    depends_on:
+      avynt-postgres:
+        condition: service_healthy
+      avynt-freellmapi:
+        condition: service_healthy
+    networks:
+      - avynt-net
+
+# -------------------------------------------------------------------------
+# Volumes
+# -------------------------------------------------------------------------
+volumes:
+  avynt-orchestrator-db:
+  avynt-freellmapi-db:
+  avynt-hermes-memory:
+  avynt-ruflo-memory:
+  avynt-openhand-workspace:
+
+# -------------------------------------------------------------------------
+# Redes
+# -------------------------------------------------------------------------
+networks:
+  avynt-net:
+    driver: bridge
