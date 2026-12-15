@@ -9,11 +9,22 @@ const { Pool } = require('pg');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const fetch = require('node-fetch');
+const multer = require('multer');
+const rateLimit = require('express-rate-limit');
+const swaggerUi = require('swagger-ui-express');
+const swaggerJsdoc = require('swagger-jsdoc');
+const { v4: uuidv4 } = require('uuid');
+const path = require('path');
+const fs = require('fs');
+
+const swaggerOptions = require('../../docs/swagger/swagger');
+const swaggerSpec = swaggerJsdoc(swaggerOptions);
 
 const app = express();
 const PORT = process.env.ORCHESTRATOR_PORT || 3000;
 const JWT_SECRET = process.env.NEXTAUTH_SECRET || 'dev-secret-change-me';
 const DATABASE_URL = process.env.DATABASE_URL;
+const UPLOAD_DIR = process.env.UPLOAD_DIR || './uploads';
 
 // ---------------------------------------------------------------------------
 // Banco de dados (PostgreSQL)
@@ -119,6 +130,47 @@ function auditLog(userId, action, resource, details) {
 }
 
 // ---------------------------------------------------------------------------
+// Rate limiting
+// ---------------------------------------------------------------------------
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { error: 'Muitas tentativas. Tente novamente em 15 minutos.' }
+});
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  message: { error: 'Limite de requisições excedido. Tente novamente em 15 minutos.' }
+});
+
+// ---------------------------------------------------------------------------
+// Upload directory
+// ---------------------------------------------------------------------------
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const upload = multer({
+  dest: UPLOAD_DIR,
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const allowed = [
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      'text/plain',
+      'image/png',
+      'image/jpeg',
+      'image/webp'
+    ];
+    if (!allowed.includes(file.mimetype)) {
+      return cb(new Error('Tipo de arquivo não permitido'), false);
+    }
+    cb(null, true);
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Healthcheck
 // ---------------------------------------------------------------------------
 app.get('/health', async (req, res) => {
@@ -160,7 +212,7 @@ async function freellmapiRequest(path, body) {
 // ---------------------------------------------------------------------------
 // Rotas: Autenticação
 // ---------------------------------------------------------------------------
-app.post('/api/v1/auth/register', async (req, res) => {
+app.post('/api/v1/auth/register', authLimiter, async (req, res) => {
   const { email, name, password } = req.body || {};
   if (!email || !password) {
     return res.status(400).json({ error: 'Email e senha são obrigatórios' });
@@ -191,7 +243,7 @@ app.post('/api/v1/auth/register', async (req, res) => {
   res.status(201).json({ user: { id: user.id, email: user.email, name: user.name, role: user.role }, token });
 });
 
-app.post('/api/v1/auth/login', async (req, res) => {
+app.post('/api/v1/auth/login', authLimiter, async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) return res.status(400).json({ error: 'Email e senha são obrigatórios' });
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
@@ -211,6 +263,20 @@ app.post('/api/v1/auth/login', async (req, res) => {
   await auditLog(user.id, 'login', 'user', `Usuário ${email} autenticado`);
 
   res.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role }, token });
+});
+
+app.post('/api/v1/auth/logout', authMiddleware, async (req, res) => {
+  const token = req.headers.authorization.substring(7);
+  try {
+    await pool.query(
+      'DELETE FROM sessions WHERE token_hash = $1',
+      [Buffer.from(token).toString('base64')]
+    );
+  } catch (e) {
+    // Ignore deletion errors
+  }
+  await auditLog(req.user.id, 'logout', 'user', `Usuário ${req.user.email} fez logout`);
+  res.json({ message: 'Logout realizado com sucesso' });
 });
 
 // ---------------------------------------------------------------------------
@@ -394,6 +460,87 @@ app.get('/api/v1/audit', authMiddleware, async (req, res) => {
     'SELECT al.*, u.email FROM audit_log al LEFT JOIN users u ON al.user_id = u.id ORDER BY al.created_at DESC LIMIT 100'
   );
   res.json(result.rows);
+});
+
+// ---------------------------------------------------------------------------
+// OpenAPI Documentation
+// ---------------------------------------------------------------------------
+app.get('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+  explorer: true,
+  customCss: '.swagger-ui .topbar { display: none }'
+}));
+
+// ---------------------------------------------------------------------------
+// Rotas: Arquivos
+// ---------------------------------------------------------------------------
+app.post('/api/v1/files/upload', authMiddleware, upload.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Nenhum arquivo enviado' });
+  if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
+
+  const fileId = uuidv4();
+  const filePath = path.join(UPLOAD_DIR, req.file.filename);
+  const fs = require('fs');
+
+  await pool.query(
+    `CREATE TABLE IF NOT EXISTS files (
+      id VARCHAR(255) PRIMARY KEY,
+      user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      original_name VARCHAR(255) NOT NULL,
+      stored_name VARCHAR(255) NOT NULL,
+      mime_type VARCHAR(100) NOT NULL,
+      size INTEGER NOT NULL,
+      path VARCHAR(500) NOT NULL,
+      task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    )`
+  );
+
+  await pool.query(
+    'INSERT INTO files (id, user_id, original_name, stored_name, mime_type, size, path) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+    [fileId, req.user.id, req.file.originalname, req.file.filename, req.file.mimetype, req.file.size, filePath]
+  );
+
+  await auditLog(req.user.id, 'upload_file', 'file', `Arquivo: ${req.file.originalname}`);
+
+  res.status(201).json({
+    id: fileId,
+    original_name: req.file.originalname,
+    mime_type: req.file.mimetype,
+    size: req.file.size,
+    message: 'Arquivo enviado com sucesso'
+  });
+});
+
+app.get('/api/v1/files', authMiddleware, async (req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
+
+  let query = 'SELECT id, original_name, mime_type, size, created_at, task_id FROM files';
+  const params = [];
+  if (req.user.role !== 'admin') {
+    query += ' WHERE user_id = $1';
+    params.push(req.user.id);
+  }
+  query += ' ORDER BY created_at DESC';
+
+  const result = await pool.query(query, params);
+  res.json(result.rows);
+});
+
+app.get('/api/v1/files/:id/download', authMiddleware, async (req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
+
+  const result = await pool.query(
+    'SELECT * FROM files WHERE id = $1',
+    [req.params.id]
+  );
+  if (result.rows.length === 0) return res.status(404).json({ error: 'Arquivo não encontrado' });
+
+  const file = result.rows[0];
+  if (req.user.role !== 'admin' && file.user_id !== req.user.id) {
+    return res.status(403).json({ error: 'Acesso negado a este arquivo' });
+  }
+
+  res.download(file.path, file.original_name);
 });
 
 // ---------------------------------------------------------------------------
