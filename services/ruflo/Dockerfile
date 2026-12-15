@@ -2,8 +2,8 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# Instala RuFlo globalmente
-RUN npm install -g ruflo@latest
+# Instala Git e depois o RuFlo
+RUN apk add --no-cache git && npm install -g ruflo@latest
 
 # Variáveis de configuração do modelo
 ENV RUFLO_MODEL_PROVIDER=freellmapi

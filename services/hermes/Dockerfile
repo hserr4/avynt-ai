@@ -2,8 +2,8 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# Instala Hermes Agent globalmente
-RUN npm install -g hermes-agent@latest
+# Instala Git (necessário pelo hermes-agent) e depois o Hermes Agent
+RUN apk add --no-cache git && npm install -g hermes-agent@latest
 
 # Define o diretório de memória persistente
 ENV HERMES_HOME=/data/hermes
