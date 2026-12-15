@@ -465,7 +465,7 @@ app.get('/api/v1/audit', authMiddleware, async (req, res) => {
 // ---------------------------------------------------------------------------
 // OpenAPI Documentation
 // ---------------------------------------------------------------------------
-app.get('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+app.use('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
   explorer: true,
   customCss: '.swagger-ui .topbar { display: none }'
 }));
