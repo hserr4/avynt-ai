@@ -1,9 +1,9 @@
-/* tailwind.config.js */
+/** @type {import('tailwindcss').Config} */
 module.exports = {
   darkMode: 'class',
   content: [
     "./index.html",
-    "./src/**/*.{js,ts,jsx,tsx}",
+    "./src/**/*.{html,js,jsx,ts,tsx}",
   ],
   theme: {
     extend: {
@@ -14,6 +14,9 @@ module.exports = {
           500: '#0ea5e9',
           600: '#0284c7',
           900: '#0c4a6e',
+        },
+        border: {
+          border: 'hsl(var(--border))',
         },
       },
       fontFamily: {
