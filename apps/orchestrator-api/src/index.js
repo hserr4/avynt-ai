@@ -11,7 +11,6 @@ const bcrypt = require('bcryptjs');
 const fetch = require('node-fetch');
 const multer = require('multer');
 const rateLimit = require('express-rate-limit');
-const swaggerUi = require('swagger-ui-express');
 const swaggerJsdoc = require('swagger-jsdoc');
 const { v4: uuidv4 } = require('uuid');
 const path = require('path');
@@ -465,10 +464,40 @@ app.get('/api/v1/audit', authMiddleware, async (req, res) => {
 // ---------------------------------------------------------------------------
 // OpenAPI Documentation
 // ---------------------------------------------------------------------------
-app.use('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
-  explorer: true,
-  customCss: '.swagger-ui .topbar { display: none }'
-}));
+app.get('/api/v1/openapi.json', (req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.send(swaggerSpec);
+});
+
+app.get('/api/v1/docs', (req, res) => {
+  res.send(`<!DOCTYPE html>
+<html>
+<head>
+  <title>AVYNT API Docs</title>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.9.0/swagger-ui.css"/>
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5.9.0/swagger-ui-bundle.js"></script>
+  <script src="https://unpkg.com/swagger-ui-dist@5.9.0/swagger-ui-standalone-preset.js"></script>
+  <script>
+    const ui = SwaggerUIBundle({
+      url: '/api/v1/openapi.json',
+      dom_id: '#swagger-ui',
+      presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
+      layout: 'StandaloneLayout',
+      deepLinking: true,
+      showExtensions: true,
+      showCommonExtensions: true,
+      validatorUrl: null
+    });
+    window.ui = ui;
+  </script>
+</body>
+</html>`);
+});
 
 // ---------------------------------------------------------------------------
 // Rotas: Arquivos
