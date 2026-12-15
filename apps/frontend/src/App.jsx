@@ -1,37 +1,29 @@
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
-import { Layout } from './layout/Layout'
-import LoginPage from '../auth/LoginPage'
-import DashboardPage from '../dashboard/DashboardPage'
-import ChatPage from '../chat/ChatPage'
-import AgentsPage from '../agents/AgentsPage'
-import TasksPage from '../tasks/TasksPage'
-import ModelsPage from '../models/ModelsPage'
-import FilesPage from '../files/FilesPage'
-import AdminPage from '../admin/AdminPage'
-import { useAuth } from '../context/AuthContext'
+import { Layout } from './components/layout/Layout'
+import LoginPage from './components/auth/LoginPage'
+import ChatPage from './components/chat/chat-page'
+import DashboardPage from './components/dashboard/DashboardPage'
+import AgentsPage from './components/agents/AgentsPage'
+import TasksPage from './components/tasks/TasksPage'
+import ModelsPage from './components/models/ModelsPage'
+import FilesPage from './components/files/FilesPage'
+import AdminPage from './components/admin/AdminPage'
+import { AuthProvider } from './context/AuthContext'
+import { ChatProvider } from './context/ChatContext'
 
-function App() {
-  const { isAuthenticated, loading } = useAuth()
-
-  if (loading) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-background dark:bg-gray-900">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-12 h-12 bg-avynt-600 rounded-full flex items-center justify-center animate-spin">
-            <span className="text-white font-bold">A</span>
-          </div>
-          <span className="text-lg font-medium">Carregando AVYNT AI...</span>
-        </div>
-      </div>
-    )
-  }
-
+function AppInner() {
   const router = createBrowserRouter([
     {
       path: '/',
-      element: <Layout />,
+      element: (
+        <AuthProvider>
+          <ChatProvider>
+            <Layout />
+          </ChatProvider>
+        </AuthProvider>
+      ),
       children: [
-        { index: false, element: <NavigateTo /> },
+        { index: false, element: <NavigateToChat /> },
         { path: 'dashboard', element: <DashboardPage /> },
         { path: 'chat', element: <ChatPage /> },
         { path: 'agents', element: <AgentsPage /> },
@@ -47,8 +39,8 @@ function App() {
   return <RouterProvider router={router} />
 }
 
-function NavigateTo() {
+function NavigateToChat() {
   return null
 }
 
-export default App
+export default AppInner
