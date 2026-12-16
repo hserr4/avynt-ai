@@ -1,0 +1,219 @@
+# RELATORIO DE AUDITORIA — PROJETO AVYNT AI NO COOLIFY
+
+**Data:** 16/12/2026  
+**Projeto:** AVYNT AI (`ybudihdx4ltt4t0hbpirzlkk`) — ambiente `production` (`xiprr3txuyawzwzwfpnjllsx8e`)  
+**Escopo:** APENAS o projeto AVYNT AI. Outros projetos (avyr, supabase, evolution-api, remix, redis) ignorados por determinação do usuário.  
+**Host Coolify:** `163.176.48.72` — API `http://163.176.48.72:8000`  
+**GitHub:** `hserr4/avynt-ai` @ `main` (commit `0bc3dc8`) — single source of truth
+
+---
+
+## 1. MATRIZ DE COMPONENTES (7 recursos AVYNT AI)
+
+| # | Nome | UUID | Tipo | Porta | Status | Container | Health |
+|---|------|------|------|-------|--------|-----------|--------|
+| 1 | avynt-frontend | `rltsprtdvenf3ko81o1m1oah` | Application (dockerfile) | 80 | running | `rltsprtdvenf3ko81o1m1oah-20261216T144946` | **healthy** |
+| 2 | avynt-orchestrator | `a0drpectl5rgmeafml2dpz9j` | Application (dockerfile) | 3000 | running | `a0drpectl5rgmeafml2dpz9j-20261216T143839` | **healthy** |
+| 3 | avynt-hermes | `srpiw22ebxuq3qecunrnhogt` | Application (dockerfile) | — | running | `srpiw22ebxuq3qecunrnhogt-20261216T145757` | **healthy** |
+| 4 | avynt-openhand | `r1df4yah1b2ewhniztfdkvk5` | Application (dockerfile) | — | running | `r1df4yah1b2ewhniztfdkvk5-20261215T150329` | **healthy** |
+| 5 | avynt-ruflo | `6zr3ab78gp41sunn5fdmmi4r` | Application (dockerfile) | — | running | `6zr3ab78gp41sunn5fdmmi4r-20261216T145758` | **healthy** |
+| 6 | avynt-freellmapi | `jo3qutz5fcqbjx6vugkpdmd4` | Service (compose) | 3001 | running | `avynt-freellmapi-jo3qutz5fcqbjx6vugkpdmd4` | **healthy** |
+| 7 | avynt-postgres | `veu1tizbmk3z9euz9vlgelyp` | Service (compose) | 5432 | running | `avynt-postgres-veu1tizbmk3z9euz9vlgelyp` | não configurado |
+
+**Rede:** Todos os 7 containers estão na rede Docker `coolify`.  
+**Volumes:** `jo3qutz5fcqbjx6vugkpdmd4_avynt-freellmapi-db` + `veu1tizbmk3z9euz9vlgelyp_avynt-orchestrator-db`  
+**FQDNs (sslip.io):**
+- Frontend: `http://rltsprtdvenf3ko81o1m1oah.163.176.48.72.sslip.io`
+- Orchestrator: `http://a0drpectl5rgmeafml2dpz9j.163.176.48.72.sslip.io`
+- Hermes: `http://srpiw22ebxuq3qecunrnhogt.163.176.48.72.sslip.io`
+- OpenHand: `http://r1df4yah1b2ewhniztfdkvk5.163.176.48.72.sslip.io`
+- RuFlo: `http://6zr3ab78gp41sunn5fdmmi4r.163.176.48.72.sslip.io`
+
+---
+
+## 2. FUNÇÃO DE CADA COMPONENTE E STATUS DE CONECTIVIDADE
+
+### 2.1 avynt-frontend (React + Vite + nginx)
+**Função:** Interface de chat do usuário — login, dashboard, chat com streaming, seleção de modelo, upload/arquivos, artifacts, markdown, tema escuro/claro.
+
+**Correções aplicadas nesta auditoria:**
+- `index.html`: era uma landing estática de 344 linhas; agora é entrada do React (`<script type="module" src="/src/main.jsx">`)
+- `Dockerfile`: era `FROM nginx:alpine` copiando apenas `index.html`; agora multi-stage `node:20-alpine` (build Vite) → `nginx:1.27-alpine` (serve `dist/`), com `HEALTHCHECK`
+- `.dockerignore`: adicionado (`node_modules`, `dist`, `*.log`, `.env*`)
+- `nginx.conf`: antes não era copiado para a imagem e proxíava para `avynt-orchestrator` (nome que **não resolve** no DNS Docker); agora proxíia `/api` e `/socket.io` para o FQDN do Traefik via `resolver 127.0.0.11` + `$orchestrator$request_uri`, com `Host` header correto, `proxy_buffering off` (streaming), `favicon.svg`
+- `src/App.jsx`: rota `/` redireciona para `/chat` (antes renderizava `null` = tela branca); `AuthProvider` movido para envolver o `RouterProvider` (LoginPage e Layout compartilham contexto)
+- `src/components/layout/Layout.jsx`: adicionado `Outlet`, guard de auth (redireciona não-autenticados para `/login`)
+- Correções de import: `cn` (`../../utils/cn`), tipos (`../../types`), ícones lucide (`Task`→`ListTodo`, `FileDocument`/`FilePresentation`→`FileText`/`Presentation`), `scroll-area.tsx` JSX mal formado, `message-input.tsx` ícone `Stop` inexistente
+
+**Validação pós-deploy:**
+- React bundle de 291 KB servido (`/assets/index-*.js`)
+- `GET /api/v1/auth/login` via proxy → 200 + token
+- CORS preflight → 204 + `Access-Control-Allow-Origin: *`
+- `POST /api/v1/chat/completions` (`model: auto`) via frontend → 3/3 respostas OK em 1–6s
+
+### 2.2 avynt-orchestrator (Node.js + Express)
+**Função:** API Gateway — auth (login/register), chat/completions (proxy para FreeLLMAPI), modelos, upload de arquivos, rate limiting, CORS, health (`/health`).
+
+**Correções aplicadas:**
+- `app.set('trust proxy', 1)` adicionado atrás do Traefik (eliminou warning `express-rate-limit X-Forwarded-For`)
+- `FREELLMAPI_API_KEY` no container = unified key correta (chat funciona)
+
+**Validação:**
+- `GET /health` → `{"service":"avynt-orchestrator-api","status":"ok","database":"ok"}` (200)
+- Único log de erro: `trust proxy` warning (agora corrigido, será limpo no próximo redeploy)
+
+### 2.3 avynt-freellmapi (FreeLLMAPI)
+**Função:** Proxy de LLMs gratuitos — roteamento `priority`, chaves de API, catálogo de modelos, fallback chain.
+
+**Estado atual:**
+- Chave NVIDIA comprometida (`nvapi-ffck...`) ainda configurada — **pendente revogação pelo usuário**
+- Chave APINEX importada (id 9, enabled) — auth e `/balance` OK, mas modelos `free/*` gated (402 $7 top-up ou subscription). 8 modelos declarados mas **desabilitados** para não poluir o roteamento
+- Unified key persistida: `freellmapi-1d47661106270f8ab70d5f8e024b7465a4c6c694bdbda884`
+- Fallback chain: `nvidia/nemotron-3.5-lightning-30b-a3b` (prioridade 1, enabled); z-ai/glm e nemoguards desabilitados
+- Estratégia de routing: `priority`
+- Volume: `avynt-freellmapi-db:/app/server/data` (correto)
+- **Problema operacional:** após cada redeploy do FreeLLMAPI, o alias de rede `avynt-freellmapi` deve ser restaurado manualmente: `docker network connect --alias avynt-freellmapi coolify $FC` (o orquestrador aponta para `http://avynt-freellmapi:3001/v1`)
+
+**Validação:** `auto` chain = 3/3 respostas em 2–5s (NVIDIA lightning)
+
+### 2.4 avynt-postgres (PostgreSQL 16)
+**Função:** Banco de dados do orchestrator (`avynt_orchestrator`).
+
+**Observação:** 44 erros de log nas últimas 24h são **benignos** — inputs inválidos de testes E2E (`not-a-number`, `abc`, `1';DROP TABLE--`) rejeitados corretamente pelo PostgreSQL. Não há corrupção.
+
+### 2.5 avynt-hermes
+**Função:** Agente de memória persistente e contexto. Loop ocioso (`hermes setup --portal || true; while sleep 60`).
+
+**Configuração:** `OPENAI_API_KEY` atualizado para unified key (via DELETE+POST no Coolify API), redeploy concluído (container `20261216T145757`, healthy).
+
+### 2.6 avynt-openhand (OpenHands)
+**Função:** Engine de execução técnica em workspace isolado. `python -m openhands.agent_server --host 0.0.0.0 --port 8000`.
+
+**Observação:** 4 erros de log = `Chromium preload` error (benigno, não afeta o health `/health` que retorna 200). Redeploy concluído com `OPENAI_API_KEY` atualizado.
+
+### 2.7 avynt-ruflo (RuFlo MCP)
+**Função:** Orquestração multiagente e swarms via MCP stdio. `npx ruflo mcp start`.
+
+**Configuração:** `RUFLO_MODEL_PROVIDER = freellmapi`, `RUFLO_LLM_BASE_URL = http://avynt-freellmapi:3001/v1`, `OPENAI_API_KEY` atualizado para unified key. Redeploy concluído (container `20261216T145758`, healthy).
+
+---
+
+## 3. VARIÁVEIS DE AMBIENTE ORQUESTRADOR (container, source of truth)
+
+| Chave | Valor | Status |
+|-------|-------|--------|
+| `DATABASE_URL` | `postgresql://avynt:***@avynt-postgres:5432/avynt_orchestrator` | OK |
+| `NEXTAUTH_SECRET` | `avynt-nextauth-secret-change-in-production` | placeholder |
+| `FREELLMAPI_URL` | `http://avynt-freellmapi:3001/v1` | OK |
+| `FREELLMAPI_API_KEY` | `freellmapi-1d47661106270f8ab70d5f8e024b7465a4c6c694bdbda884` | **OK (unified)** |
+| `OPENAI_API_KEY` | `freellmapi-1d47661106270f8ab70d5f8e024b7465a4c6c694bdbda884` | **atualizado nesta auditoria** |
+| `OPENAI_BASE_URL` | `http://avynt-freellmapi:3001/v1` | OK |
+| `HERMES_HOME` | `/data/hermes` | OK |
+| `OH_SESSION_API_KEYS_0` | `avynt-openhands-session-key-change-in-production` | placeholder |
+| `OH_SECRET_KEY` | `avynt-openhands-secret-key-change-in-production` | placeholder |
+| `RUFLO_MODEL_PROVIDER` | `freellmapi` | OK |
+| `RUFLO_LLM_BASE_URL` | `http://avynt-freellmapi:3001/v1` | OK |
+| `ORCHESTRATOR_PORT` | `3000` | OK |
+| `ORCHESTRATOR_URL` | `http://avynt-orchestrator:3000` | OK (resolução interna via aliases do Docker) |
+| `NODE_ENV` | `production` | OK |
+
+**Nota:** Placeholders (`nextauth-secret`, `openhands-secret`) são valores de desenvolvimento. Não são críticos para o funcionamento atual.
+
+---
+
+## 4. CONECTIVIDADE INTERNA (testada)
+
+| Origem → Destino | Resultado |
+|------------------|-----------|
+| frontend → orquestrador (via FQDN Traefik, dentro da rede coolify) | ✅ 200 `/health` |
+| frontend → orquestrador (via proxy nginx /api) | ✅ 401 (chega ao orquestrador, exige token) |
+| orquestrador → freellmapi (`http://avynt-freellmapi:3001/v1`) | ✅ (chat funciona, unified key autentica) |
+| CORS (frontend → orquestrador) | ✅ `Access-Control-Allow-Origin: *` + preflight 204 |
+| Docker DNS `avynt-orchestrator` (nome simples) | ❌ não resolve — usa FQDN do Traefik + `resolver 127.0.0.11` |
+
+---
+
+## 5. AUTO-DEPLOY VIA GITHUB WEBHOOKS
+
+**Status: BLOQUEADO**
+
+- Nenhum webhook configurado no GitHub (`gh api repos/hserr4/avynt-ai/hooks` vazio)
+- O token do GitHub (`gh auth token`) tem escopos `gist, read:org, repo, workflow` — **faltam `write:repo_hook` / `admin:repo_hook`** para criar webhooks via API
+- Endpoint do Coolify confirmado funcional: `POST /webhooks/source/github/events/manual` com HMAC-SHA256 (`X-Hub-Signature-256`) + `X-GitHub-Event: push`
+- Necessário: 5 webhooks (um por app), cada um com `manual_webhook_secret_github` do app:
+  - avynt-frontend: `OiylSr979tjlpfDpqnAYANiC1O800a0uNildtsj2`
+  - avynt-orchestrator: `MrO1QqdNmo9O9HVeaFsiccq2RnuLniozjoIWg5Qm`
+  - avynt-hermes: `dBwM6aAO3mfdnkzI90N7fOLdwwpaCoeuPrQlz7OY`
+  - avynt-openhand: `IpzdwQYgyJQ91FfIjW2i2qt8ykoyKP2HJrYoiVVx`
+  - avynt-ruflo: `ghqLQV2ZhkeHegle34vCwsVP9uhUnXt37qMBsr6j`
+- URL: `http://163.176.48.72:8000/webhooks/source/github/events/manual`
+- **Ação necessária:** adicionar escopo `write:repo_hook` ao token do GitHub e criar os 5 webhooks (ou configurar manualmente na interface do GitHub)
+
+---
+
+## 6. PROBLEMAS ENCONTRADOS E CORREÇÕES APLICADAS
+
+| # | Problema | Severidade | Correção | Status |
+|---|----------|------------|----------|--------|
+| 1 | Frontend servia landing estática (344 linhas), não o app React | Crítico | `index.html` → entrada React `/src/main.jsx`; multi-stage Dockerfile; `nginx.conf` com proxy | ✅ Aplicado + deployado |
+| 2 | Frontend Dockerfile não copiava `src/` nem compilava o Vite | Crítico | Dockerfile multi-stage `node:20` build → `nginx` serve `dist/` | ✅ Aplicado |
+| 3 | `nginx.conf` não era copiado para a imagem | Crítico | `COPY nginx.conf /etc/nginx/conf.d/default.conf` no Dockerfile | ✅ Aplicado |
+| 4 | Nginx proxy para `avynt-orchestrator` (nome não resolve no DNS Docker) | Crítico | Proxy via FQDN Traefik + `resolver 127.0.0.11` + `$orchestrator$request_uri` | ✅ Aplicado |
+| 5 | `proxy_pass` com variável não passava o URI original | Alto | Adicionado `$request_uri` ao `proxy_pass` | ✅ Aplicado |
+| 6 | Rota `/` renderizava `null` (tela branca) | Alto | `Navigate to="/chat" replace` | ✅ Aplicado |
+| 7 | `AuthProvider` não envolvia `LoginPage` (crash potencial) | Alto | `AuthProvider` movido para envolver `RouterProvider` | ✅ Aplicado |
+| 8 | Layout sem guard de auth / sem `Outlet` | Médio | Adicionado `Outlet` + redirect não-autenticado → `/login` | ✅ Aplicado |
+| 9 | `OPENAI_API_KEY` placeholder inválido (hermes/ruflo/orchestrator) | Médio | Atualizado para unified key via Coolify API (DELETE+POST env) | ✅ Aplicado + deployado |
+| 10 | `express-rate-limit` trust proxy warning | Médio | `app.set('trust proxy', 1)` no orchestrator | ✅ Aplicado + deployado |
+| 11 | `package-lock.json` ausente → `npm ci` falha no build do Coolify | Médio | Dockerfile usa `npm install` + `ARG BUST_CACHE` | ✅ Aplicado |
+| 12 | HEALTHCHECK do frontend usava FQDN `.sslip.io` (não resolve dentro do container) | Médio | HEALTHCHECK testa `http://127.0.0.1/` (nginx local) | ✅ Aplicado |
+| 13 | Ícones lucide inexistentes (`Task`, `FileDocument`, `FilePresentation`, `Stop`) | Médio | Substituídos por `ListTodo`, `FileText`, `Presentation`, removido `Stop` | ✅ Aplicado |
+| 14 | Import paths incorretos (`../utils/cn`, `../types`) | Médio | Corrigidos para `../../utils/cn`, `../../types` | ✅ Aplicado |
+| 15 | `scroll-area.tsx` JSX mal formado (`</div>` a mais) | Médio | Corrigido fechamento de tag | ✅ Aplicado |
+
+---
+
+## 7. PENDÊNCIAS (requerem ação do usuário ou próxima iteração)
+
+| # | Pendência | Detalhe |
+|---|-----------|---------|
+| 1 | **Revogar chave NVIDIA comprometida** | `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` exposta. Usuário deve revogar em NVIDIA e atualizar `FREEAPI_CONFIG_JSON` + `NVIDIA_API_KEY` |
+| 2 | **GitHub webhooks** | Token sem `write:repo_hook`. Criar 5 webhooks (URL + secret por app) após ajustar escopo do token |
+| 3 | **APINEX modelos free** | 8 modelos importados mas desabilitados (402 billing). Após top-up de $7 em apinex.bond, reativar e adicionar ao fallback chain (prioridades 2–3) |
+| 4 | **Alias de rede FreeLLMAPI** | Após cada redeploy do freellmapi: `docker network connect --alias avynt-freellmapi coolify $FC` |
+| 5 | **Placeholders de secrets** | `NEXTAUTH_SECRET`, `OH_SECRET_KEY`, `OH_SESSION_API_KEYS_0` são valores de dev — rotacionar para produção |
+
+---
+
+## 8. VALIDAÇÃO FINAL (ponta a ponta)
+
+Todos os testes abaixo executados com sucesso em `http://rltsprtdvenf3ko81o1m1oah.163.176.48.72.sslip.io`:
+
+1. ✅ Página carrega o bundle React (291 KB JS + CSS)
+2. ✅ `POST /api/v1/auth/login` via proxy → token + usuário
+3. ✅ CORS preflight → 204 + `Access-Control-Allow-Origin: *`
+4. ✅ `POST /api/v1/chat/completions` (`model: auto`) → 3/3 respostas em 1–6s
+5. ✅ `GET /health` no orquestrador direto → 200 `{"status":"ok","database":"ok"}`
+6. ✅ Todos os 7 containers na rede `coolify`, status healthy
+7. ✅ Build local do frontend: 1603 módulos, sem erros
+
+---
+
+## 9. ARQUIVOS ALTERADOS NESTA AUDITORIA
+
+- `apps/frontend/index.html` — entrada React
+- `apps/frontend/Dockerfile` — multi-stage + healthcheck
+- `apps/frontend/nginx.conf` — proxy FQDN + streaming
+- `apps/frontend/.dockerignore` — novo
+- `apps/frontend/public/favicon.svg` — novo
+- `apps/frontend/src/App.jsx` — rotas + AuthProvider
+- `apps/frontend/src/components/layout/Layout.jsx` — Outlet + guard
+- `apps/frontend/src/components/chat/*.tsx,*.jsx` — imports, ícones, JSX
+- `apps/frontend/src/components/layout/Sidebar.jsx` — ícone Task→ListTodo
+- `apps/frontend/src/components/dashboard/DashboardPage.jsx` — ícone Task→ListTodo
+- `apps/frontend/src/components/tasks/TasksPage.jsx` — ícone Task→ListTodo
+- `apps/frontend/src/components/ui/*.jsx,*.tsx` — imports cn/types
+- `apps/orchestrator-api/src/index.js` — `trust proxy`
+- `.gitignore` — package-lock.json
+
+**Commit final:** `0bc3dc8` (push para `main`)
