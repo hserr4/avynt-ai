@@ -356,6 +356,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           },
           controller.signal
         )
+        } catch (err: any) {
+          lastError = err
+          console.warn(`Modelo ${model} falhou, tentando próximo...`, err.message)
+          continue
+        }
       }
 
       if (!success && lastError) {
