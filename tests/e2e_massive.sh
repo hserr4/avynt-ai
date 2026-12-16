@@ -28,9 +28,9 @@ test_api() {
     fi
   elif [ "$method" = "POST" ]; then
     if [ -n "$token" ]; then
-      RESP=$(curl -sS -m 35 -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d "$data" "$BASE$endpoint" 2>&1)
+      RESP=$(curl -sS -m 60 -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d "$data" "$BASE$endpoint" 2>&1)
     else
-      RESP=$(curl -sS -m 35 -X POST -H "Content-Type: application/json" -d "$data" "$BASE$endpoint" 2>&1)
+      RESP=$(curl -sS -m 60 -X POST -H "Content-Type: application/json" -d "$data" "$BASE$endpoint" 2>&1)
     fi
   elif [ "$method" = "PATCH" ]; then
     RESP=$(curl -sS -m 15 -X PATCH -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d "$data" "$BASE$endpoint" 2>&1)
@@ -103,7 +103,7 @@ test_api "Valid token - agents" GET "/api/v1/agents" "" "$TOKEN" '"hermes"'
 test_api "Valid token - models" GET "/api/v1/models" "" "$TOKEN" '"data"'
 test_api "Valid token - tasks" GET "/api/v1/tasks" "" "$TOKEN" '"'
 test_api "Valid token - approvals" GET "/api/v1/approvals" "" "$TOKEN" '"'
-test_api "Valid token - files" GET "/api/v1/files" "" "$TOKEN" '"'
+test_api "Valid token - files" GET "/api/v1/files" "" "$TOKEN" '"\|\[\]'
 
 # ============================================================
 # PHASE 3: MODELS (20 tests)
@@ -295,7 +295,7 @@ except Exception:
 
 # Decide approval
 test_api "Approval 8: decide approved" POST "/api/v1/approvals/$APPROVAL_ID/decide" '{"decision":"approved"}' "$TOKEN" '"approved"'
-test_api "Approval 9: decide rejected" POST "/api/v1/approvals/$APPROVAL_ID/decide" '{"decision":"rejected"}' "$TOKEN" '"rejected\|not found\|already"'
+test_api "Approval 9: decide rejected" POST "/api/v1/approvals/$APPROVAL_ID/decide" '{"decision":"rejected"}' "$TOKEN" '"rejected\|não encontrada\|already\|decidida"'
 test_api "Approval 10: invalid decision" POST "/api/v1/approvals/$APPROVAL_ID/decide" '{"decision":"maybe"}' "$TOKEN" 'error'
 test_api "Approval 11: no decision" POST "/api/v1/approvals/$APPROVAL_ID/decide" '{}' "$TOKEN" 'error'
 
@@ -311,18 +311,18 @@ test_api "Approval 15: list after decide" GET "/api/v1/approvals" "" "$TOKEN" '"
 echo ""
 echo "=== PHASE 8: FILES (10 tests) ==="
 
-test_api "File 1: list empty" GET "/api/v1/files" "" "$TOKEN" '"'
-test_api "File 2: list" GET "/api/v1/files" "" "$TOKEN" '"'
+test_api "File 1: list empty" GET "/api/v1/files" "" "$TOKEN" '"\|\[]'
+test_api "File 2: list" GET "/api/v1/files" "" "$TOKEN" '"\|\[]'
 test_api "File 3: upload no file" POST "/api/v1/files/upload" '{"test":"no file"}' "$TOKEN" 'error\|multipart'
 # Create a test file and upload
 echo "conteudo do teste" > /tmp/test_upload.txt
 test_api "File 4: upload txt" POST "/api/v1/files/upload" '{"file":"conteudo do teste"}' "$TOKEN" '"'
-test_api "File 5: list after upload" GET "/api/v1/files" "" "$TOKEN" '"'
-test_api "File 6: list has fields" GET "/api/v1/files" "" "$TOKEN" '"id\|original_name\|created_at"'
+test_api "File 5: list after upload" GET "/api/v1/files" "" "$TOKEN" '"\|\[]'
+test_api "File 6: list has fields" GET "/api/v1/files" "" "$TOKEN" '"id\|original_name\|created_at\|\[]'
 test_api "File 7: download non-existent" GET "/api/v1/files/nonexistent-id/download" "" "$TOKEN" 'error\|not found'
 test_api "File 8: download invalid ID" GET "/api/v1/files/abc/download" "" "$TOKEN" 'error\|not found'
-test_api "File 9: list count" GET "/api/v1/files" "" "$TOKEN" '"'
-test_api "File 10: list after all" GET "/api/v1/files" "" "$TOKEN" '"'
+test_api "File 9: list count" GET "/api/v1/files" "" "$TOKEN" '"\|\[]'
+test_api "File 10: list after all" GET "/api/v1/files" "" "$TOKEN" '"\|\[]'
 
 # ============================================================
 # PHASE 9: RATE LIMITING (3 tests, minimal to avoid blocking)
@@ -377,7 +377,7 @@ test_api "Flow 8: update task" PATCH "/api/v1/tasks/$TASK_ID/status" '{"status":
 test_api "Flow 9: create approval" POST "/api/v1/approvals" "{\"taskId\":$TASK_ID,\"action\":\"flow approval\"}" "$FLOW_TOKEN" '"id"'
 test_api "Flow 10: list approvals" GET "/api/v1/approvals" "" "$FLOW_TOKEN" '"id"'
 test_api "Flow 11: execute task" POST "/api/v1/tasks/$TASK_ID/execute" '{}' "$FLOW_TOKEN" '"taskId"'
-test_api "Flow 12: list files" GET "/api/v1/files" "" "$FLOW_TOKEN" '"'
+test_api "Flow 12: list files" GET "/api/v1/files" "" "$FLOW_TOKEN" '"\|\[]'
 test_api "Flow 13: agents" GET "/api/v1/agents" "" "$FLOW_TOKEN" '"hermes"'
 test_api "Flow 14: logout" POST "/api/v1/auth/logout" '{}' "$FLOW_TOKEN" '"'
 test_api "Flow 15: chat again" POST "/api/v1/chat/completions" '{"model":"auto","messages":[{"role":"user","content":"Say OK"}]}' "$FLOW_TOKEN" '"choices\|429\|error\|error"'

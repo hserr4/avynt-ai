@@ -315,17 +315,21 @@ app.get('/api/v1/users', authMiddleware, async (req, res) => {
 // ---------------------------------------------------------------------------
 app.post('/api/v1/tasks', authMiddleware, async (req, res) => {
   const { title, description } = req.body || {};
-  if (!title) return res.status(400).json({ error: 'Título da tarefa é obrigatório' });
+  if (!title || typeof title !== 'string') return res.status(400).json({ error: 'Título da tarefa é obrigatório' });
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
-  const insert = await pool.query(
-    'INSERT INTO tasks (user_id, title, description, status) VALUES ($1, $2, $3, $4) RETURNING *',
-    [req.user.id, title, description || '', 'pending']
-  );
-  const task = insert.rows[0];
-  await auditLog(req.user.id, 'create_task', 'task', `Tarefa criada: ${title}`);
+  try {
+    const insert = await pool.query(
+      'INSERT INTO tasks (user_id, title, description, status) VALUES ($1, $2, $3, $4) RETURNING *',
+      [req.user.id, title.slice(0, 500), String(description || '').slice(0, 10000), 'pending']
+    );
+    const task = insert.rows[0];
+    await auditLog(req.user.id, 'create_task', 'task', `Tarefa criada: ${title.slice(0, 100)}`);
 
-  res.status(201).json(task);
+    res.status(201).json(task);
+  } catch (err) {
+    return res.status(400).json({ error: 'Dados da tarefa inválidos' });
+  }
 });
 
 app.get('/api/v1/tasks', authMiddleware, async (req, res) => {
@@ -650,6 +654,28 @@ process.on('unhandledRejection', (reason) => {
 process.on('uncaughtException', (err) => {
   console.error('[uncaughtException]', err && err.stack ? err.stack : err);
 });
+
+// Wrapper centralizado: toda rota async com erro rejeitado vira resposta JSON via error middleware
+(function wrapAsyncRoutes(expressApp) {
+  const stack = expressApp._router && expressApp._router.stack;
+  if (!stack) return;
+  for (const layer of stack) {
+    if (!layer.route) continue;
+    for (const r of layer.route.stack) {
+      const fn = r.handle;
+      if (typeof fn === 'function' && fn.length >= 2) {
+        r.handle = function wrapped(req, res, next) {
+          try {
+            const out = fn.call(this, req, res, next);
+            if (out && typeof out.catch === 'function') out.catch(next);
+          } catch (err) {
+            next(err);
+          }
+        };
+      }
+    }
+  }
+})(app);
 
 app.listen(PORT, '0.0.0.0', async () => {
   await initDb();
