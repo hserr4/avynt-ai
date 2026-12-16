@@ -8,6 +8,9 @@ RUN apk add --no-cache wget && npm install --production
 COPY src ./src
 COPY docs ./docs
 
+# Cria diretório de uploads com permissão para usuário node
+RUN mkdir -p /app/uploads && chown node:node /app/uploads
+
 ENV NODE_ENV=production
 ENV PORT=3000
 
