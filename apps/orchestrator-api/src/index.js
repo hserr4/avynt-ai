@@ -607,7 +607,7 @@ app.post('/api/v1/tasks/:id/execute', authAndCsrfMiddleware, async (req, res) =>
       const OH_API_KEY = process.env.OH_SESSION_API_KEYS_0;
 
       try {
-        // Criar conversa no OpenHands
+        // Criar conversa no OpenHands com formato correto da API
         const convResp = await fetch(`${OH_URL}/api/conversations`, {
           method: 'POST',
           headers: {
@@ -615,36 +615,48 @@ app.post('/api/v1/tasks/:id/execute', authAndCsrfMiddleware, async (req, res) =>
             ...(OH_API_KEY ? { 'X-Session-API-Key': OH_API_KEY } : {}),
           },
           body: JSON.stringify({
+            workspace: { working_dir: '/workspace' },
             task_id: task.id,
             task_title: task.title,
             task_description: task.description,
+            agent: {
+              name: 'Agent',
+              kind: 'Agent',
+              llm: {
+                model: 'auto',
+                base_url: process.env.FREELLMAPI_URL || 'http://avynt-freellmapi:3001/v1',
+                api_key: process.env.FREELLMAPI_API_KEY,
+              },
+            },
           }),
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(15000),
         });
 
         if (!convResp.ok) {
-          throw new Error(`OpenHands conversation creation failed: ${convResp.status}`);
+          const errText = await convResp.text();
+          throw new Error(`OpenHands conversation creation failed: ${convResp.status} ${errText}`);
         }
 
         const convData = await convResp.json();
         const conversationId = convData.conversation_id || convData.id;
 
-        // Enviar instrução para o agente
-        const msgResp = await fetch(`${OH_URL}/api/conversations/${conversationId}/messages`, {
+        // Enviar instrução para o agente via ask_agent
+        const msgResp = await fetch(`${OH_URL}/api/conversations/${conversationId}/ask_agent`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             ...(OH_API_KEY ? { 'X-Session-API-Key': OH_API_KEY } : {}),
           },
           body: JSON.stringify({
-            content: task.description || task.title,
+            question: task.description || task.title,
             role: 'user',
           }),
-          signal: AbortSignal.timeout(30000),
+          signal: AbortSignal.timeout(60000),
         });
 
         if (!msgResp.ok) {
-          throw new Error(`OpenHands message send failed: ${msgResp.status}`);
+          const errText = await msgResp.text();
+          throw new Error(`OpenHands message send failed: ${msgResp.status} ${errText}`);
         }
 
         await pool.query(
