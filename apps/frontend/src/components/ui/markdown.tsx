@@ -12,7 +12,6 @@ import css from 'highlight.js/lib/languages/css'
 import yaml from 'highlight.js/lib/languages/yaml'
 import markdownLang from 'highlight.js/lib/languages/markdown'
 import { Check, Copy, PanelRightOpen } from 'lucide-react'
-import DOMPurify from 'dompurify'
 import { cn } from '../../utils/cn'
 
 hljs.registerLanguage('javascript', javascript)
@@ -47,6 +46,17 @@ interface MarkdownProps {
   content: string
   className?: string
   onOpenArtifact?: (block: ExtractedCodeBlock) => void
+}
+
+function sanitizeHtml(html: string): string {
+  return html
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+    .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '')
+    .replace(/<object\b[^<]*(?:(?!<\/object>)<[^<]*)*<\/object>/gi, '')
+    .replace(/<embed\b[^<]*>/gi, '')
+    .replace(/on\w+\s*=\s*("[^"]*"|'[^']*')[^>]*/gi, '')
+    .replace(/javascript:/gi, '')
+    .replace(/on\w+=/gi, '')
 }
 
 function escapeHtml(text: string): string {
@@ -169,7 +179,8 @@ function renderSafeMarkdown(text: string): string {
     gfm: true,
     breaks: true,
   })
-  return typeof parsed === 'string' ? parsed : ''
+  const html = typeof parsed === 'string' ? parsed : ''
+  return sanitizeHtml(html)
 }
 
 function CodeBlockCard({
