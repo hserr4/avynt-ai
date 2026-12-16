@@ -44,8 +44,21 @@ As 6 falhas da execução completa foram timeouts transitários do provedor upst
 - Modelos lentos/quebrados desativados da cadeia (`z-ai/glm-5.3-flash` ~150s, nemoguard 404)
 - **Resultado**: chat `auto` responde em **2–4s** (5/5 testes consecutivos)
 
+## Provedor APINEX (2026-12-16)
+
+- **Suporte nativo confirmado** no FreeLLMAPI (`providers/apinex.js`, OpenAI-compatible, `https://api.apinex.bond/v1`, validação via `/balance`)
+- Chave importada com sucesso via `FREEAPI_CONFIG_JSON` (api_keys id 9, enabled) — auth e `/balance` OK
+- **8 modelos `free/*` declarados** no catálogo (claude-sonnet-4.6, gpt-6-luna, gemini-3.1-pro, glm-5.3-flash, deepseek-v4.1-flash, minimax-m3.1-flash, kimi-k3, qwen-3.8-max)
+- **BLOCKED — modelos gated por billing**: todos retornam
+  - `402 Top up at least $7 in total to unlock 25M free tokens daily for life`, ou
+  - `available only with a subscription`, ou
+  - `Rate limit 5 RPM` (free plan) / `drex-v2.0` é decision-only
+- Estado atual: chaves mantidas, 8 modelos **desabilitados** (evitam 402 no roteamento agrupado) — reativar com um flip de config + redeploy **após top-up de $7**
+- Cadeia `auto` inalterada: lightning prioridade 1; smoke test 3/3 em 2–5s
+
 ## Pendências
 
 - ⚠️ Chave NVIDIA `nvapi-ffck...` está comprometida (exposta em chat) — **revogar/rotacionar** e atualizar `FREEAPI_CONFIG_JSON` + `NVIDIA_API_KEY`
+- **APINEX**: para usar os modelos free, fazer top-up de **$7** em apinex.bond (destrava 25M tokens/dia vitalícios) e avisar para reativar os 8 modelos no FreeLLMAPI
 - OVH upstream em 429 (quota diária, renova sozinho) e kilo 429 intermitente — upstreams gratuitos
 - Após cada redeploy do FreeLLMAPI: restaurar alias `docker network connect --alias avynt-freellmapi coolify $FC`
