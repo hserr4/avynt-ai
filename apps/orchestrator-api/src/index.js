@@ -95,6 +95,20 @@ async function initDb() {
     );
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS files (
+      id VARCHAR(255) PRIMARY KEY,
+      user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      original_name VARCHAR(255) NOT NULL,
+      stored_name VARCHAR(255) NOT NULL,
+      mime_type VARCHAR(100) NOT NULL,
+      size INTEGER NOT NULL,
+      path VARCHAR(500) NOT NULL,
+      task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+  `);
+
   console.log('Banco de dados inicializado com sucesso.');
 }
 
@@ -332,15 +346,19 @@ app.get('/api/v1/tasks', authMiddleware, async (req, res) => {
 app.get('/api/v1/tasks/:id', authMiddleware, async (req, res) => {
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
-  const result = await pool.query('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
-  if (result.rows.length === 0) return res.status(404).json({ error: 'Tarefa não encontrada' });
+  try {
+    const result = await pool.query('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Tarefa não encontrada' });
 
-  const task = result.rows[0];
-  if (req.user.role !== 'admin' && task.user_id !== req.user.id) {
-    return res.status(403).json({ error: 'Acesso negado a esta tarefa' });
+    const task = result.rows[0];
+    if (req.user.role !== 'admin' && task.user_id !== req.user.id) {
+      return res.status(403).json({ error: 'Acesso negado a esta tarefa' });
+    }
+
+    res.json(task);
+  } catch (err) {
+    return res.status(400).json({ error: 'ID de tarefa inválido' });
   }
-
-  res.json(task);
 });
 
 app.patch('/api/v1/tasks/:id/status', authMiddleware, async (req, res) => {
@@ -351,14 +369,18 @@ app.patch('/api/v1/tasks/:id/status', authMiddleware, async (req, res) => {
   }
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
-  const result = await pool.query(
-    'UPDATE tasks SET status = $1, updated_at = NOW() WHERE id = $2 AND (user_id = $3 OR $4 = \'admin\') RETURNING *',
-    [status, req.params.id, req.user.id, req.user.role]
-  );
-  if (result.rows.length === 0) return res.status(404).json({ error: 'Tarefa não encontrada ou sem permissão' });
+  try {
+    const result = await pool.query(
+      'UPDATE tasks SET status = $1, updated_at = NOW() WHERE id = $2 AND (user_id = $3 OR $4 = \'admin\') RETURNING *',
+      [status, req.params.id, req.user.id, req.user.role]
+    );
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Tarefa não encontrada ou sem permissão' });
 
-  await auditLog(req.user.id, 'update_task_status', 'task', `Tarefa ${req.params.id} → ${status}`);
-  res.json(result.rows[0]);
+    await auditLog(req.user.id, 'update_task_status', 'task', `Tarefa ${req.params.id} → ${status}`);
+    res.json(result.rows[0]);
+  } catch (err) {
+    return res.status(400).json({ error: 'ID de tarefa inválido' });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -405,20 +427,24 @@ app.post('/api/v1/tasks/:id/execute', authMiddleware, async (req, res) => {
   const { agent = 'openhands' } = req.body || {};
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
-  const taskResult = await pool.query('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
-  if (taskResult.rows.length === 0) return res.status(404).json({ error: 'Tarefa não encontrada' });
-  const task = taskResult.rows[0];
-  if (req.user.role !== 'admin' && task.user_id !== req.user.id) {
-    return res.status(403).json({ error: 'Acesso negado' });
+  try {
+    const taskResult = await pool.query('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
+    if (taskResult.rows.length === 0) return res.status(404).json({ error: 'Tarefa não encontrada' });
+    const task = taskResult.rows[0];
+    if (req.user.role !== 'admin' && task.user_id !== req.user.id) {
+      return res.status(403).json({ error: 'Acesso negado' });
+    }
+
+    await pool.query(
+      'UPDATE tasks SET status = $1, agent = $2, updated_at = NOW() WHERE id = $3',
+      ['queued', agent, req.params.id]
+    );
+    await auditLog(req.user.id, 'execute_task', 'task', `Tarefa ${req.params.id} enfileirada para agente ${agent}`);
+
+    res.json({ taskId: task.id, status: 'queued', agent, message: 'Tarefa enfileirada para execução. Acompanhe via GET /api/v1/tasks/:id' });
+  } catch (err) {
+    return res.status(400).json({ error: 'ID de tarefa inválido' });
   }
-
-  await pool.query(
-    'UPDATE tasks SET status = $1, agent = $2, updated_at = NOW() WHERE id = $3',
-    ['queued', agent, req.params.id]
-  );
-  await auditLog(req.user.id, 'execute_task', 'task', `Tarefa ${req.params.id} enfileirada para agente ${agent}`);
-
-  res.json({ taskId: task.id, status: 'queued', agent, message: 'Tarefa enfileirada para execução. Acompanhe via GET /api/v1/tasks/:id' });
 });
 
 // ---------------------------------------------------------------------------
@@ -435,13 +461,17 @@ app.post('/api/v1/approvals', authMiddleware, async (req, res) => {
   if (!taskId || !action) return res.status(400).json({ error: 'taskId e action são obrigatórios' });
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
-  const insert = await pool.query(
-    'INSERT INTO approvals (task_id, action, status) VALUES ($1, $2, $3) RETURNING *',
-    [taskId, action, 'pending']
-  );
-  await auditLog(req.user.id, 'request_approval', 'approval', `Aprovação solicitada: ${action} para tarefa ${taskId}`);
+  try {
+    const insert = await pool.query(
+      'INSERT INTO approvals (task_id, action, status) VALUES ($1, $2, $3) RETURNING *',
+      [taskId, action, 'pending']
+    );
+    await auditLog(req.user.id, 'request_approval', 'approval', `Aprovação solicitada: ${action} para tarefa ${taskId}`);
 
-  res.status(201).json(insert.rows[0]);
+    res.status(201).json(insert.rows[0]);
+  } catch (err) {
+    return res.status(400).json({ error: 'taskId inválido ou tarefa inexistente' });
+  }
 });
 
 app.post('/api/v1/approvals/:id/decide', authMiddleware, async (req, res) => {
@@ -451,14 +481,18 @@ app.post('/api/v1/approvals/:id/decide', authMiddleware, async (req, res) => {
   }
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
-  const result = await pool.query(
-    'UPDATE approvals SET status = $1, approver_id = $2, decided_at = NOW() WHERE id = $3 AND status = $4 RETURNING *',
-    [decision, req.user.id, req.params.id, 'pending']
-  );
-  if (result.rows.length === 0) return res.status(404).json({ error: 'Aprovação não encontrada ou já decidida' });
+  try {
+    const result = await pool.query(
+      'UPDATE approvals SET status = $1, approver_id = $2, decided_at = NOW() WHERE id = $3 AND status = $4 RETURNING *',
+      [decision, req.user.id, req.params.id, 'pending']
+    );
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Aprovação não encontrada ou já decidida' });
 
-  await auditLog(req.user.id, 'decide_approval', 'approval', `Aprovação ${req.params.id} → ${decision}`);
-  res.json(result.rows[0]);
+    await auditLog(req.user.id, 'decide_approval', 'approval', `Aprovação ${req.params.id} → ${decision}`);
+    res.json(result.rows[0]);
+  } catch (err) {
+    return res.status(400).json({ error: 'ID de aprovação inválido' });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -571,23 +605,52 @@ app.get('/api/v1/files', authMiddleware, async (req, res) => {
 app.get('/api/v1/files/:id/download', authMiddleware, async (req, res) => {
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
-  const result = await pool.query(
-    'SELECT * FROM files WHERE id = $1',
-    [req.params.id]
-  );
-  if (result.rows.length === 0) return res.status(404).json({ error: 'Arquivo não encontrado' });
+  try {
+    const result = await pool.query(
+      'SELECT * FROM files WHERE id = $1',
+      [req.params.id]
+    );
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Arquivo não encontrado' });
 
-  const file = result.rows[0];
-  if (req.user.role !== 'admin' && file.user_id !== req.user.id) {
-    return res.status(403).json({ error: 'Acesso negado a este arquivo' });
+    const file = result.rows[0];
+    if (req.user.role !== 'admin' && file.user_id !== req.user.id) {
+      return res.status(403).json({ error: 'Acesso negado a este arquivo' });
+    }
+
+    res.download(file.path, file.original_name, (err) => {
+      if (err && !res.headersSent) {
+        res.status(404).json({ error: 'Arquivo não encontrado no disco' });
+      }
+    });
+  } catch (err) {
+    return res.status(400).json({ error: 'ID de arquivo inválido' });
   }
-
-  res.download(file.path, file.original_name);
 });
 
 // ---------------------------------------------------------------------------
 // Inicialização
 // ---------------------------------------------------------------------------
+// Middleware de erros: retorna JSON para requisições JSON (evita HTML de erro)
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status || err.statusCode || 500;
+  if (req.accepts('json') && !req.accepts('html')) {
+    return res.status(status).json({ error: err.message || 'Erro interno' });
+  }
+  if (req.is('application/json')) {
+    return res.status(status).json({ error: err.message || 'Erro interno' });
+  }
+  res.status(status).send(err.message || 'Erro interno');
+});
+
+// Proteção: erros assíncronos não podem derrubar o processo (container restart → Bad Gateway)
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection]', reason && reason.stack ? reason.stack : reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[uncaughtException]', err && err.stack ? err.stack : err);
+});
+
 app.listen(PORT, '0.0.0.0', async () => {
   await initDb();
   console.log(`AVYNT Orchestrator API rodando na porta ${PORT}`);
