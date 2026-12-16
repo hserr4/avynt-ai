@@ -216,6 +216,13 @@ app.post('/api/v1/auth/register', authLimiter, async (req, res) => {
   if (!email || !password) {
     return res.status(400).json({ error: 'Email e senha são obrigatórios' });
   }
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(email)) {
+    return res.status(400).json({ error: 'Email inválido' });
+  }
+  if (password.length < 8) {
+    return res.status(400).json({ error: 'A senha deve ter no mínimo 8 caracteres' });
+  }
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
   const existing = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
@@ -417,6 +424,12 @@ app.post('/api/v1/tasks/:id/execute', authMiddleware, async (req, res) => {
 // ---------------------------------------------------------------------------
 // Rotas: Aprovações
 // ---------------------------------------------------------------------------
+app.get('/api/v1/approvals', authMiddleware, async (req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
+  const result = await pool.query('SELECT * FROM approvals ORDER BY created_at DESC');
+  res.json(result.rows);
+});
+
 app.post('/api/v1/approvals', authMiddleware, async (req, res) => {
   const { taskId, action } = req.body || {};
   if (!taskId || !action) return res.status(400).json({ error: 'taskId e action são obrigatórios' });
