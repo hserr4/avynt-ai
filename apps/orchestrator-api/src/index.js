@@ -16,7 +16,7 @@ const { v4: uuidv4 } = require('uuid');
 const path = require('path');
 const fs = require('fs');
 
-const swaggerOptions = require('../../docs/swagger/swagger');
+const swaggerOptions = require('../docs/swagger/swagger');
 const swaggerSpec = swaggerJsdoc(swaggerOptions);
 
 const app = express();
