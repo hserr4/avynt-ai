@@ -6,11 +6,8 @@ WORKDIR /app
 
 RUN pip install --no-cache-dir openhands-agent-server openhands-sdk openhands-tools openhands-workspace
 
-ENV OH_SESSION_API_KEYS_0=${OH_SESSION_API_KEYS_0}
-ENV OH_SECRET_KEY=${OH_SECRET_KEY}
 ENV OH_WORKSPACE_DIR=/workspace
 ENV LLM_MODEL=gpt-3.5-turbo
-ENV LLM_API_KEY=${OPENAI_API_KEY}
 
 VOLUME ["/workspace"]
 
