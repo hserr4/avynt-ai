@@ -7,8 +7,8 @@ import { MessageInput } from './message-input'
 import { ModelSelector } from './model-selector'
 import { Button } from '../ui/button'
 import { cn } from '../utils/cn'
-import { useChat } from '../context/ChatContext'
-import { useAuth } from '../context/AuthContext'
+import { useChat } from '../context/ChatContext.tsx'
+import { useAuth } from '../context/AuthContext.tsx'
 import type { File as FileType } from '../types'
 
 export function ChatPage() {
