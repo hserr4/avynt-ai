@@ -1,12 +1,345 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AVYNT AI — Plataforma Corporativa de Inteligência Artificial</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AVYNT AI - Plataforma de Inteligência Artificial</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+            color: #fff;
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem 0;
+            margin-bottom: 2rem;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .logo {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #3b82f6;
+        }
+        .logo span {
+            color: #818cf8;
+        }
+        .auth-btn {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .auth-btn:hover {
+            background: #2563eb;
+        }
+        .hero {
+            max-width: 600px;
+            margin: 4rem auto;
+            text-align: center;
+        }
+        h1 {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+            line-height: 1.2;
+        }
+        h1 span {
+            color: #3b82f6;
+        }
+        p {
+            font-size: 1.2rem;
+            color: #94a3b8;
+            margin-bottom: 2rem;
+        }
+        .btn-primary {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 1rem 2rem;
+            border-radius: 6px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+            transition: background 0.2s;
+        }
+        .btn-primary:hover {
+            background: #2563eb;
+        }
+        .features {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 2rem;
+            margin: 4rem 0;
+        }
+        .feature-card {
+            background: rgba(255,255,255,0.05);
+            padding: 2rem;
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .feature-card h3 {
+            color: #3b82f6;
+            margin-bottom: 1rem;
+        }
+        .feature-card p {
+            color: #94a3b8;
+            font-size: 0.95rem;
+            line-height: 1.5;
+        }
+        .status {
+            margin-top: 2rem;
+            padding: 1rem;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            border-radius: 6px;
+            color: #86efac;
+            font-size: 0.9rem;
+        }
+        .login-form {
+            max-width: 400px;
+            margin: 2rem auto;
+            background: rgba(255,255,255,0.05);
+            padding: 2rem;
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .login-form h2 {
+            margin-bottom: 1.5rem;
+            color: #fff;
+        }
+        .form-group {
+            margin-bottom: 1rem;
+        }
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            color: #94a3b8;
+            font-size: 0.9rem;
+        }
+        .form-group input {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 6px;
+            background: rgba(255,255,255,0.05);
+            color: #fff;
+            font-size: 1rem;
+        }
+        .btn-submit {
+            width: 100%;
+            padding: 1rem;
+            background: #3b82f6;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            cursor: pointer;
+        }
+        .btn-submit:hover {
+            background: #2563eb;
+        }
+        .messages {
+            margin-top: 1rem;
+        }
+        .error {
+            color: #f87171;
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+        }
+        .success {
+            color: #86efac;
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+        }
+        .api-status {
+            margin-top: 1rem;
+            padding: 1rem;
+            background: rgba(59, 130, 246, 0.1);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            border-radius: 6px;
+            color: #93c5fd;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="logo">AVYNT<span>AI</span></div>
+            <button class="auth-btn" onclick="toggleAuth()">Entrar</button>
+        </header>
+
+        <div class="hero">
+            <h1>AVYNT AI</h1>
+            <p>Plataforma corporativa de inteligência artificial com orquestração multiagente.</p>
+            <a href="#chat" class="btn-primary">Começar a usar</a>
+        </div>
+
+        <div class="features">
+            <div class="feature-card">
+                <h3>🤖 Agentes de IA</h3>
+                <p>Agentes especializados para tarefas complexas com orquestração automática.</p>
+            </div>
+            <div class="feature-card">
+                <h3>💬 Chat com IA</h3>
+                <p>Converse com modelos de linguagem avançados para criar conteúdo, códigos e muito mais.</p>
+            </div>
+            <div class="feature-card">
+                <h3>📊 Análise de Dados</h3>
+                <p>Crie planilhas, analise dados e gere relatórios automaticamente.</p>
+            </div>
+            <div class="feature-card">
+                <h3>📄 Documentos</h3>
+                <p>Crie documentos, apresentações e artefatos profissionais com IA.</p>
+            </div>
+        </div>
+
+        <div class="status">
+            ✅ Sistema operacional - Todos os serviços ativos
+        </div>
+
+        <div class="login-form" id="login-form" style="display: none;">
+            <h2>Entrar na AVYNT AI</h2>
+            <form id="login-form-el">
+                <div class="form-group">
+                    <label for="login-email">E-mail</label>
+                    <input type="email" id="login-email" required placeholder="seu@email.com">
+                </div>
+                <div class="form-group">
+                    <label for="login-password">Senha</label>
+                    <input type="password" id="login-password" required placeholder="Sua senha">
+                </div>
+                <button type="submit" class="btn-submit">Entrar</button>
+            </form>
+            <div class="messages" id="login-messages"></div>
+            <p style="margin-top: 1rem; font-size: 0.9rem; color: #94a3b8;">
+                Não tem uma conta? Cadastre-se abaixo.
+            </p>
+        </div>
+
+        <div class="login-form" id="register-form" style="display: none;">
+            <h2>Criar Conta</h2>
+            <form id="register-form-el">
+                <div class="form-group">
+                    <label for="reg-name">Nome</label>
+                    <input type="text" id="reg-name" required placeholder="Seu nome">
+                </div>
+                <div class="form-group">
+                    <label for="reg-email">E-mail</label>
+                    <input type="email" id="reg-email" required placeholder="seu@email.com">
+                </div>
+                <div class="form-group">
+                    <label for="reg-password">Senha</label>
+                    <input type="password" id="reg-password" required placeholder="Sua senha">
+                </div>
+                <button type="submit" class="btn-submit">Criar conta</button>
+            </form>
+            <div class="messages" id="register-messages"></div>
+            <p style="margin-top: 1rem; font-size: 0.9rem; color: #94a3b8;">
+                Já tem uma conta? <a href="#" onclick="toggleAuth()" style="color: #3b82f6; text-decoration: none;">Fazer login</a>
+            </p>
+        </div>
+
+        <div class="api-status">
+            🔗 API do Orchestrator: <span id="api-status">Verificando...</span>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://a0drpectl5rgmeafml2dpz9j.163.176.48.72.sslip.io/api/v1';
+
+        async function checkHealth() {
+            try {
+                const res = await fetch(`${API_BASE}/health`);
+                const data = await res.json();
+                document.getElementById('api-status').innerHTML = '✅ Online (' + data.status + ')';
+                document.getElementById('api-status').style.color = '#86efac';
+            } catch (e) {
+                document.getElementById('api-status').innerHTML = '❌ Offline';
+                document.getElementById('api-status').style.color = '#f87171';
+            }
+        }
+        checkHealth();
+
+        function toggleAuth() {
+            const loginForm = document.getElementById('login-form');
+            const registerForm = document.getElementById('register-form');
+            if (loginForm.style.display === 'none') {
+                loginForm.style.display = 'block';
+                registerForm.style.display = 'none';
+            } else {
+                loginForm.style.display = 'none';
+                registerForm.style.display = 'block';
+            }
+        }
+
+        document.getElementById('login-form-el').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('login-email').value;
+            const password = document.getElementById('login-password').value;
+            const msgDiv = document.getElementById('login-messages');
+            
+            try {
+                const res = await fetch(`${API_BASE}/auth/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password })
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    localStorage.setItem('avynt_token', data.token);
+                    localStorage.setItem('avynt_user', JSON.stringify(data.user));
+                    msgDiv.innerHTML = '<div class="success">Login realizado com sucesso!</div>';
+                    setTimeout(() => location.reload(), 1000);
+                } else {
+                    msgDiv.innerHTML = '<div class="error">' + (data.error || 'Erro no login') + '</div>';
+                }
+            } catch (err) {
+                msgDiv.innerHTML = '<div class="error">Erro de conexão com o servidor</div>';
+            }
+        });
+
+        document.getElementById('register-form-el').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const name = document.getElementById('reg-name').value;
+            const email = document.getElementById('reg-email').value;
+            const password = document.getElementById('reg-password').value;
+            const msgDiv = document.getElementById('register-messages');
+            
+            try {
+                const res = await fetch(`${API_BASE}/auth/register`, {
+                    method: 'POST',
+                    headers: { 'Content-Type: application/json' },
+                    body: JSON.stringify({ email, name, password })
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    msgDiv.innerHTML = '<div class="success">Conta criada com sucesso! Faça login.</div>';
+                    setTimeout(() => toggleAuth(), 1000);
+                } else {
+                    msgDiv.innerHTML = '<div class="error">' + (data.error || 'Erro no cadastro') + '</div>';
+                }
+            } catch (err) {
+                msgDiv.innerHTML = '<div class="error">Erro de conexão com o servidor</div>';
+            }
+        });
+    </script>
+</body>
 </html>
