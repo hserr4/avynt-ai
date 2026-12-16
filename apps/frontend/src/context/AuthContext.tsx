@@ -81,6 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null)
     setToken(null)
     localStorage.removeItem('avynt_token')
+    localStorage.removeItem('avynt_csrf_token')
     localStorage.removeItem('avynt_user')
   }
 

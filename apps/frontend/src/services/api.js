@@ -25,12 +25,19 @@ class ApiService {
 
   async request(endpoint, options = {}) {
     const token = localStorage.getItem('avynt_token')
+    const csrfToken = localStorage.getItem('avynt_csrf_token')
+    const isMutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(
+      (options.method || 'GET').toUpperCase()
+    )
     const headers = {
       ...(typeof options.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
       ...options.headers,
     }
     if (token) {
       headers['Authorization'] = `Bearer ${token}`
+    }
+    if (csrfToken && isMutating) {
+      headers['X-CSRF-Token'] = csrfToken
     }
 
     const response = await fetch(buildApiUrl(endpoint), {
@@ -205,17 +212,25 @@ class ApiService {
 
   // Auth
   async register(data) {
-    return this.request('/api/v1/auth/register', {
+    const result = await this.request('/api/v1/auth/register', {
       method: 'POST',
       body: JSON.stringify(data),
     })
+    if (result.csrfToken) {
+      localStorage.setItem('avynt_csrf_token', result.csrfToken)
+    }
+    return result
   }
 
   async login(data) {
-    return this.request('/api/v1/auth/login', {
+    const result = await this.request('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify(data),
     })
+    if (result.csrfToken) {
+      localStorage.setItem('avynt_csrf_token', result.csrfToken)
+    }
+    return result
   }
 
   async logout() {

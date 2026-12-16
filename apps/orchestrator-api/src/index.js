@@ -15,6 +15,7 @@ const swaggerJsdoc = require('swagger-jsdoc');
 const { v4: uuidv4 } = require('uuid');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const swaggerOptions = require('../docs/swagger/swagger');
 const swaggerSpec = swaggerJsdoc(swaggerOptions);
@@ -56,6 +57,7 @@ async function initDb() {
       id SERIAL PRIMARY KEY,
       user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
       token_hash VARCHAR(255) NOT NULL,
+      csrf_token VARCHAR(255),
       expires_at TIMESTAMP NOT NULL,
       created_at TIMESTAMP DEFAULT NOW()
     );
@@ -120,6 +122,19 @@ async function initDb() {
 // Middleware
 // ---------------------------------------------------------------------------
 app.use(helmet());
+app.use(helmet.contentSecurityPolicy({
+  directives: {
+    defaultSrc: ["'self'"],
+    scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+    styleSrc: ["'self'", "'unsafe-inline'"],
+    imgSrc: ["'self'", "data:", "https:"],
+    connectSrc: ["'self'"],
+    fontSrc: ["'self'"],
+    objectSrc: ["'none'"],
+    mediaSrc: ["'self'"],
+    frameSrc: ["'none'"],
+  },
+}));
 app.use(cors());
 app.use(express.json());
 
@@ -136,6 +151,43 @@ function authMiddleware(req, res, next) {
   } catch (err) {
     return res.status(401).json({ error: 'Token inválido ou expirado' });
   }
+}
+
+function authAndCsrfMiddleware(req, res, next) {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Token de autenticação necessário' });
+  }
+  const token = auth.substring(7);
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    req.user = decoded;
+  } catch (err) {
+    return res.status(401).json({ error: 'Token inválido ou expirado' });
+  }
+
+  const mutatingMethods = ['POST', 'PUT', 'PATCH', 'DELETE'];
+  if (!mutatingMethods.includes(req.method)) return next();
+
+  const csrfToken = req.headers['x-csrf-token'];
+  if (!csrfToken) {
+    return res.status(403).json({ error: 'CSRF token necessário' });
+  }
+
+  const tokenHash = Buffer.from(token).toString('base64');
+  if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
+
+  pool.query(
+    'SELECT csrf_token FROM sessions WHERE token_hash = $1 AND expires_at > NOW()',
+    [tokenHash]
+  ).then(result => {
+    if (result.rows.length === 0 || result.rows[0].csrf_token !== csrfToken) {
+      return res.status(403).json({ error: 'CSRF token inválido' });
+    }
+    next();
+  }).catch(() => {
+    res.status(500).json({ error: 'Erro interno' });
+  });
 }
 
 function auditLog(userId, action, resource, details) {
@@ -260,13 +312,14 @@ app.post('/api/v1/auth/register', authLimiter, async (req, res) => {
   const user = insert.rows[0];
 
   const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: '7d' });
+  const csrfToken = crypto.randomBytes(32).toString('hex');
   await pool.query(
-    'INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)',
-    [user.id, Buffer.from(token).toString('base64'), new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)]
+    'INSERT INTO sessions (user_id, token_hash, csrf_token, expires_at) VALUES ($1, $2, $3, $4)',
+    [user.id, Buffer.from(token).toString('base64'), csrfToken, new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)]
   );
   await auditLog(user.id, 'register', 'user', `Usuário ${email} cadastrado`);
 
-  res.status(201).json({ user: { id: user.id, email: user.email, name: user.name, role: user.role }, token });
+  res.status(201).json({ user: { id: user.id, email: user.email, name: user.name, role: user.role }, token, csrfToken });
 });
 
 app.post('/api/v1/auth/login', authLimiter, async (req, res) => {
@@ -282,16 +335,17 @@ app.post('/api/v1/auth/login', authLimiter, async (req, res) => {
   if (!valid) return res.status(401).json({ error: 'Credenciais inválidas' });
 
   const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: '7d' });
+  const csrfToken = crypto.randomBytes(32).toString('hex');
   await pool.query(
-    'INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)',
-    [user.id, Buffer.from(token).toString('base64'), new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)]
+    'INSERT INTO sessions (user_id, token_hash, csrf_token, expires_at) VALUES ($1, $2, $3, $4)',
+    [user.id, Buffer.from(token).toString('base64'), csrfToken, new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)]
   );
   await auditLog(user.id, 'login', 'user', `Usuário ${email} autenticado`);
 
-  res.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role }, token });
+  res.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role }, token, csrfToken });
 });
 
-app.post('/api/v1/auth/logout', authMiddleware, async (req, res) => {
+app.post('/api/v1/auth/logout', authAndCsrfMiddleware, async (req, res) => {
   const token = req.headers.authorization.substring(7);
   try {
     await pool.query(
@@ -319,7 +373,7 @@ app.get('/api/v1/users', authMiddleware, async (req, res) => {
 // ---------------------------------------------------------------------------
 // Rotas: Tarefas
 // ---------------------------------------------------------------------------
-app.post('/api/v1/tasks', authMiddleware, async (req, res) => {
+app.post('/api/v1/tasks', authAndCsrfMiddleware, async (req, res) => {
   let { title, description } = req.body || {};
   if (title === undefined || title === null || title === '') {
     return res.status(400).json({ error: 'Título da tarefa é obrigatório' });
@@ -375,7 +429,7 @@ app.get('/api/v1/tasks/:id', authMiddleware, async (req, res) => {
   }
 });
 
-app.patch('/api/v1/tasks/:id/status', authMiddleware, async (req, res) => {
+app.patch('/api/v1/tasks/:id/status', authAndCsrfMiddleware, async (req, res) => {
   const { status } = req.body || {};
   const validStatuses = ['pending', 'queued', 'running', 'waiting_approval', 'completed', 'failed', 'cancelled'];
   if (!status || !validStatuses.includes(status)) {
@@ -409,7 +463,7 @@ app.get('/api/v1/models', authMiddleware, async (req, res) => {
   }
 });
 
-app.post('/api/v1/chat/completions', authMiddleware, async (req, res) => {
+app.post('/api/v1/chat/completions', authAndCsrfMiddleware, async (req, res) => {
   const { model, messages, ...rest } = req.body || {};
   if (!model || !messages) return res.status(400).json({ error: 'model e messages são obrigatórios' });
 
@@ -437,7 +491,7 @@ app.get('/api/v1/agents', authMiddleware, async (req, res) => {
   ]);
 });
 
-app.post('/api/v1/tasks/:id/execute', authMiddleware, async (req, res) => {
+app.post('/api/v1/tasks/:id/execute', authAndCsrfMiddleware, async (req, res) => {
   const { agent = 'openhands' } = req.body || {};
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
@@ -470,7 +524,7 @@ app.get('/api/v1/approvals', authMiddleware, async (req, res) => {
   res.json(result.rows);
 });
 
-app.post('/api/v1/approvals', authMiddleware, async (req, res) => {
+app.post('/api/v1/approvals', authAndCsrfMiddleware, async (req, res) => {
   const { taskId, action } = req.body || {};
   if (!taskId || !action) return res.status(400).json({ error: 'taskId e action são obrigatórios' });
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
@@ -488,7 +542,7 @@ app.post('/api/v1/approvals', authMiddleware, async (req, res) => {
   }
 });
 
-app.post('/api/v1/approvals/:id/decide', authMiddleware, async (req, res) => {
+app.post('/api/v1/approvals/:id/decide', authAndCsrfMiddleware, async (req, res) => {
   const { decision } = req.body || {}; // 'approved' ou 'rejected'
   if (!decision || !['approved', 'rejected'].includes(decision)) {
     return res.status(400).json({ error: 'Decisão inválida (approved/rejected)' });
@@ -563,7 +617,7 @@ app.get('/api/v1/docs', (req, res) => {
 // ---------------------------------------------------------------------------
 // Rotas: Arquivos
 // ---------------------------------------------------------------------------
-app.post('/api/v1/files/upload', authMiddleware, upload.single('file'), async (req, res) => {
+app.post('/api/v1/files/upload', authAndCsrfMiddleware, upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Nenhum arquivo enviado' });
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
