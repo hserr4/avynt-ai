@@ -133,7 +133,7 @@ function auditLog(userId, action, resource, details) {
 // ---------------------------------------------------------------------------
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: 300,
   message: { error: 'Muitas tentativas. Tente novamente em 15 minutos.' }
 });
 
