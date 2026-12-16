@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { MessageCircle, Settings, LogOut, Maximize2, Minimize2, HelpCircle, Upload, Download } from 'lucide-react'
-import { Sidebar } from './Sidebar'
+import { Sidebar } from './sidebar'
 import { MessageList } from './MessageList'
 import { MessageInput } from './MessageInput'
 import { ModelSelector } from './ModelSelector'
