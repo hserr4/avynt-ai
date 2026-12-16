@@ -699,6 +699,7 @@ app.post('/api/v1/tasks/:id/execute', authAndCsrfMiddleware, async (req, res) =>
 // ---------------------------------------------------------------------------
 app.get('/api/v1/approvals', authMiddleware, async (req, res) => {
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Acesso restrito a administradores' });
   const result = await pool.query('SELECT * FROM approvals ORDER BY created_at DESC');
   res.json(result.rows);
 });
