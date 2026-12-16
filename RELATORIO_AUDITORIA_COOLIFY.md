@@ -222,7 +222,29 @@ Execução contra `http://rltsprtdvenf3ko81o1m1oah.163.176.48.72.sslip.io`:
 
 ---
 
-## 9. ARQUIVOS ALTERADOS NESTA AUDITORIA
+## 9. USUÁRIO ADMIN MASTER CRIADO
+
+Usuário master com privilégios de administrador criado para gestão da plataforma:
+
+| Campo | Valor |
+|-------|-------|
+| Email | `admin@avynt.ai` |
+| Senha | `AvyntAdminMaster2026!` |
+| Nome | Admin Master |
+| Role | `admin` |
+| ID | 53 |
+| Token JWT | expira em 7 dias (renovável via login) |
+
+**Capacidades do admin:**
+- Acesso a endpoints restritos (`/api/v1/users`, administração de tarefas, arquivos, aprovações)
+- Pode gerenciar todos os usuários do sistema
+- Login via frontend e API funcionando normalmente
+
+⚠️ **Segurança:** alterar a senha após o primeiro acesso. A senha está registrada apenas neste relatório.
+
+---
+
+## 10. ARQUIVOS ALTERADOS NESTA AUDITORIA
 
 - `apps/frontend/index.html` — entrada React
 - `apps/frontend/Dockerfile` — multi-stage + healthcheck
