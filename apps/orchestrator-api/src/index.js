@@ -22,7 +22,10 @@ const swaggerSpec = swaggerJsdoc(swaggerOptions);
 const app = express();
 app.set('trust proxy', 1); // atrás do Traefik/Coolify — X-Forwarded-For válido
 const PORT = process.env.ORCHESTRATOR_PORT || 3000;
-const JWT_SECRET = process.env.NEXTAUTH_SECRET || 'dev-secret-change-me';
+const JWT_SECRET = process.env.NEXTAUTH_SECRET;
+if (!JWT_SECRET) {
+  throw new Error('NEXTAUTH_SECRET environment variable must be defined');
+}
 const DATABASE_URL = process.env.DATABASE_URL;
 const UPLOAD_DIR = process.env.UPLOAD_DIR || './uploads';
 
