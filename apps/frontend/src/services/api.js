@@ -65,7 +65,16 @@ class ApiService {
     const token = localStorage.getItem('avynt_token')
     const endpoint = '/api/v1/chat/completions'
 
+    // Timeout de 2 minutos para evitar requisições pendentes indefinidamente
+    const timeoutSignal = AbortSignal.timeout(120000)
+    const combinedController = new AbortController()
+
     try {
+      // Combina o signal externo com o timeout
+      const abortListener = () => combinedController.abort()
+      signal?.addEventListener('abort', abortListener)
+      timeoutSignal.addEventListener('abort', abortListener)
+
       const response = await fetch(buildApiUrl(endpoint), {
         method: 'POST',
         headers: {
@@ -73,71 +82,138 @@ class ApiService {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify(body),
-        signal,
+        signal: combinedController.signal,
       })
+
+      signal?.removeEventListener('abort', abortListener)
+      timeoutSignal.removeEventListener('abort', abortListener)
 
       if (response.status === 401) {
         this.handleUnauthorized(endpoint)
         throw new Error('Sessão expirada. Faça login novamente.')
       }
 
-      const contentType = response.headers.get('content-type') || ''
-
       if (!response.ok) {
+        const contentType = response.headers.get('content-type') || ''
         const errorData = contentType.includes('application/json')
           ? await response.json().catch(() => ({}))
           : {}
         throw new Error(errorData.error || errorData.detail || `Erro HTTP ${response.status}`)
       }
 
-      // Orchestrator currently proxies JSON responses from FreeLLMAPI when stream is JSON
-      if (contentType.includes('application/json')) {
-        const data = await response.json()
-        const content = data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? ''
-        onMessage({
-          choices: [{ delta: { content }, message: data?.choices?.[0]?.message }],
-          model: data?.model,
-          usage: data?.usage,
-        })
-        onDone(data)
-        return data
-      }
-
+      // Se não houver corpo, finaliza
       if (!response.body) {
         onDone()
         return null
       }
 
+      // Lê o corpo como texto para lidar tanto com JSON único quanto com
+      // múltiplos objetos JSON concatenados (streaming JSON) ou SSE
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
+      let fullContent = ''
+      let model = body.model || 'auto'
+      let usage
 
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
 
         buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
 
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed || !trimmed.startsWith('data: ')) continue
-          const payload = trimmed.slice(6)
-          if (payload === '[DONE]') {
-            onDone()
-            return null
-          }
-          try {
-            const parsed = JSON.parse(payload)
-            onMessage(parsed)
-          } catch {
-            // Ignore partial chunk
+        // Processa linhas SSE (data: ...) completas no buffer
+        while (true) {
+          const newlineIdx = buffer.indexOf('\n')
+          if (newlineIdx === -1) break // linha incompleta, aguarda mais dados
+          const line = buffer.slice(0, newlineIdx).trim()
+          buffer = buffer.slice(newlineIdx + 1)
+
+          if (line.startsWith('data: ')) {
+            const payload = line.slice(6)
+            if (payload === '[DONE]') {
+              onMessage({
+                choices: [{ delta: {}, message: { role: 'assistant', content: fullContent } }],
+                model,
+                usage,
+              })
+              onDone({ model, usage, content: fullContent })
+              return null
+            }
+            try {
+              const parsed = JSON.parse(payload)
+              const deltaText = parsed?.choices?.[0]?.delta?.content ?? parsed?.choices?.[0]?.message?.content ?? ''
+              if (deltaText) {
+                fullContent += deltaText
+                onMessage({
+                  choices: [{ delta: { content: deltaText }, message: parsed?.choices?.[0]?.message }],
+                  model: parsed?.model || model,
+                  usage: parsed?.usage,
+                })
+              }
+              model = parsed?.model || model
+              usage = parsed?.usage || usage
+            } catch {
+              // Ignora chunk parcial de SSE
+            }
           }
         }
       }
 
-      onDone()
+      // Processa qualquer conteúdo restante no buffer
+      const remaining = buffer.trim()
+      if (remaining) {
+        // Tenta SSE restante
+        if (remaining.startsWith('data: ')) {
+          const payload = remaining.slice(6)
+          if (payload !== '[DONE]') {
+            try {
+              const parsed = JSON.parse(payload)
+              const content = parsed?.choices?.[0]?.message?.content ?? ''
+              if (content && !fullContent) {
+                fullContent = content
+                onMessage({
+                  choices: [{ delta: { content }, message: parsed?.choices?.[0]?.message }],
+                  model: parsed?.model || model,
+                  usage: parsed?.usage,
+                })
+              }
+              model = parsed?.model || model
+              usage = parsed?.usage || usage
+            } catch {
+              // ignora
+            }
+          }
+        } else {
+          // Tenta JSON puro único
+          try {
+            const data = JSON.parse(remaining)
+            const content = data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? ''
+            if (content && !fullContent) {
+              fullContent = content
+              onMessage({
+                choices: [{ delta: { content }, message: data?.choices?.[0]?.message }],
+                model: data?.model || model,
+                usage: data?.usage,
+              })
+            }
+            model = data?.model || model
+            usage = data?.usage || usage
+          } catch {
+            // Trata como texto bruto
+            if (!fullContent) {
+              fullContent = remaining
+              onMessage({
+                choices: [{ delta: { content: remaining }, message: { role: 'assistant', content: remaining } }],
+                model,
+                usage,
+              })
+            }
+          }
+        }
+      }
+
+      onDone({ model, usage, content: fullContent })
       return null
     } catch (err) {
       if (err?.name === 'AbortError') {
