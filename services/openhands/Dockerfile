@@ -7,6 +7,7 @@ WORKDIR /app
 RUN pip install --no-cache-dir openhands-agent-server openhands-sdk openhands-tools openhands-workspace
 
 ENV OH_WORKSPACE_DIR=/workspace
+ENV WORKSPACE_DIR=/workspace
 ENV LLM_MODEL=gpt-3.5-turbo
 
 VOLUME ["/workspace"]
@@ -16,4 +17,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
   CMD curl -sf http://localhost:8000/health || exit 1
 
-CMD ["python", "-m", "openhands.agent_server", "--host", "0.0.0.0", "--port", "8000", "--working-dir", "/workspace"]
+CMD ["python", "-m", "openhands.agent_server", "--host", "0.0.0.0", "--port", "8000"]
