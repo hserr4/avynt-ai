@@ -12,9 +12,9 @@ ENV LLM_MODEL=gpt-3.5-turbo
 
 VOLUME ["/workspace"]
 
-EXPOSE 8000
+EXPOSE 8081
 
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
-  CMD curl -sf http://localhost:8000/health || exit 1
+  CMD curl -sf http://localhost:8081/health || exit 1
 
-CMD ["sh", "-c", "WORKSPACE_DIR=/workspace OPENHANDS_WORKSPACE_DIR=/workspace OH_WORKSPACE_DIR=/workspace OPENDEVIN_WORKSPACE_DIR=/workspace python -m openhands.agent_server --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "WORKSPACE_DIR=/workspace OPENHANDS_WORKSPACE_DIR=/workspace OH_WORKSPACE_DIR=/workspace OPENDEVIN_WORKSPACE_DIR=/workspace python -m openhands.agent_server --host 0.0.0.0 --port 8081"]
