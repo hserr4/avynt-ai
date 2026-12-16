@@ -63,6 +63,8 @@ async function initDb() {
     );
   `);
 
+  await pool.query('ALTER TABLE sessions ADD COLUMN IF NOT EXISTS csrf_token VARCHAR(255)');
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tasks (
       id SERIAL PRIMARY KEY,
