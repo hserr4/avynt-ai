@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { MessageCircle, Settings, LogOut, Maximize2, Minimize2, HelpCircle, Upload, Download } from 'lucide-react'
+import { MessageCircle, Settings, LogOut } from 'lucide-react'
 import { Sidebar } from './sidebar'
 import { MessageList } from './MessageList'
 import { MessageInput } from './message-input'
@@ -174,7 +174,6 @@ export function ChatPage() {
                   onRegenerate={handleRegenerate}
                   onEdit={handleEditMessage}
                   onFeedback={(messageId, type) => {
-                    // Feedback handling would go here
                     console.log('Feedback:', messageId, type)
                   }}
                 />
