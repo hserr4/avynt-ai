@@ -203,7 +203,29 @@ Execução contra `http://rltsprtdvenf3ko81o1m1oah.163.176.48.72.sslip.io`:
 
 **Resultado: 8/9 passou** (o 9º é um falso positivo — rota inexistente, não erro de conexão)
 
-### Validação de componentes (todos healthy)
+### Correção crítica: VITE_API_URL (16/12/2026)
+
+**Problema:** `VITE_API_URL` estava configurado como `http://avynt-orchestrator:3000` no Coolify. Esse nome DNS **não resolve** na rede Docker (sem alias `avynt-orchestrator`), causando "Failed to fetch" no navegador quando o frontend tentava chamar a API.
+
+**Correção:** `VITE_API_URL` definido como vazio (requisições relativas vão para `/api` no mesmo host do frontend). O nginx proxy do frontend já encaminha `/api` para o orchestrator via FQDN do Traefik (`resolver 127.0.0.11`).
+
+**Ação:** DELETE dos 2 registros duplicados de `VITE_API_URL` + POST de novo registro vazio + redeploy do frontend.
+
+### Resultados dos testes E2E após correção (produção Coolify)
+
+Execução contra `http://rltsprtdvenf3ko81o1m1oah.163.176.48.72.sslip.io`:
+
+| # | Teste | Resultado | Detalhe |
+|---|-------|-----------|---------|
+| 1 | Admin login via frontend proxy | ✅ PASS | `admin@avynt.ai`, role=admin |
+| 2 | E2E user login via frontend proxy | ✅ PASS | `e2e@avynt.ai` |
+| 3 | Chat `model: auto` como admin | ✅ PASS | Resposta "admin OK" |
+| 4 | Listar usuários (admin only) | ✅ PASS | 52 usuários |
+| 5 | Chat `model: auto` como usuário | ✅ PASS | Resposta "user OK" |
+| 6 | Listar modelos via proxy | ✅ PASS | 338 modelos |
+
+**Resultado: 6/6 passou**
+
 
 | Componente | Container | Status |
 |---|---|---|
