@@ -623,7 +623,7 @@ app.post('/api/v1/tasks/:id/execute', authAndCsrfMiddleware, async (req, res) =>
               name: 'Agent',
               kind: 'Agent',
               llm: {
-                model: 'auto',
+                model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
                 base_url: process.env.FREELLMAPI_URL || 'http://avynt-freellmapi:3001/v1',
                 api_key: process.env.FREELLMAPI_API_KEY,
               },
