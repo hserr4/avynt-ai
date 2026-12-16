@@ -107,87 +107,65 @@ class ApiService {
         return null
       }
 
-      // Lê o corpo como texto para lidar tanto com JSON único quanto com
-      // múltiplos objetos JSON concatenados (streaming JSON) ou SSE
+      // Lê o corpo inteiro como texto para lidar com JSON único, múltiplos
+      // objetos JSON concatenados (streaming JSON) ou SSE (data: ...)
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
-      let buffer = ''
-      let fullContent = ''
+      let fullText = ''
       let model = body.model || 'auto'
       let usage
 
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
+        fullText += decoder.decode(value, { stream: true })
+      }
 
-        buffer += decoder.decode(value, { stream: true })
+      // Processa o texto completo: tenta SSE primeiro, depois JSON puro
+      const lines = fullText.split('\n')
+      let processedAny = false
 
-        // Processa linhas SSE (data: ...) completas no buffer
-        while (true) {
-          const newlineIdx = buffer.indexOf('\n')
-          if (newlineIdx === -1) break // linha incompleta, aguarda mais dados
-          const line = buffer.slice(0, newlineIdx).trim()
-          buffer = buffer.slice(newlineIdx + 1)
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed) continue
 
-          if (line.startsWith('data: ')) {
-            const payload = line.slice(6)
-            if (payload === '[DONE]') {
+        if (trimmed.startsWith('data: ')) {
+          const payload = trimmed.slice(6)
+          if (payload === '[DONE]') {
+            onMessage({
+              choices: [{ delta: {}, message: { role: 'assistant', content: fullContent } }],
+              model,
+              usage,
+            })
+            onDone({ model, usage, content: fullContent })
+            return null
+          }
+          try {
+            const parsed = JSON.parse(payload)
+            const deltaText = parsed?.choices?.[0]?.delta?.content ?? parsed?.choices?.[0]?.message?.content ?? ''
+            if (deltaText) {
+              fullContent += deltaText
               onMessage({
-                choices: [{ delta: {}, message: { role: 'assistant', content: fullContent } }],
-                model,
-                usage,
+                choices: [{ delta: { content: deltaText }, message: parsed?.choices?.[0]?.message }],
+                model: parsed?.model || model,
+                usage: parsed?.usage,
               })
-              onDone({ model, usage, content: fullContent })
-              return null
             }
-            try {
-              const parsed = JSON.parse(payload)
-              const deltaText = parsed?.choices?.[0]?.delta?.content ?? parsed?.choices?.[0]?.message?.content ?? ''
-              if (deltaText) {
-                fullContent += deltaText
-                onMessage({
-                  choices: [{ delta: { content: deltaText }, message: parsed?.choices?.[0]?.message }],
-                  model: parsed?.model || model,
-                  usage: parsed?.usage,
-                })
-              }
-              model = parsed?.model || model
-              usage = parsed?.usage || usage
-            } catch {
-              // Ignora chunk parcial de SSE
-            }
+            model = parsed?.model || model
+            usage = parsed?.usage || usage
+            processedAny = true
+          } catch {
+            // Ignora chunk parcial de SSE
           }
         }
       }
 
-      // Processa qualquer conteúdo restante no buffer
-      const remaining = buffer.trim()
-      if (remaining) {
-        // Tenta SSE restante
-        if (remaining.startsWith('data: ')) {
-          const payload = remaining.slice(6)
-          if (payload !== '[DONE]') {
-            try {
-              const parsed = JSON.parse(payload)
-              const content = parsed?.choices?.[0]?.message?.content ?? ''
-              if (content && !fullContent) {
-                fullContent = content
-                onMessage({
-                  choices: [{ delta: { content }, message: parsed?.choices?.[0]?.message }],
-                  model: parsed?.model || model,
-                  usage: parsed?.usage,
-                })
-              }
-              model = parsed?.model || model
-              usage = parsed?.usage || usage
-            } catch {
-              // ignora
-            }
-          }
-        } else {
-          // Tenta JSON puro único
+      // Se não processou nada via SSE, tenta interpretar como JSON puro único
+      if (!processedAny) {
+        const trimmed = fullText.trim()
+        if (trimmed) {
           try {
-            const data = JSON.parse(remaining)
+            const data = JSON.parse(trimmed)
             const content = data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? ''
             if (content && !fullContent) {
               fullContent = content
@@ -202,9 +180,9 @@ class ApiService {
           } catch {
             // Trata como texto bruto
             if (!fullContent) {
-              fullContent = remaining
+              fullContent = fullText
               onMessage({
-                choices: [{ delta: { content: remaining }, message: { role: 'assistant', content: remaining } }],
+                choices: [{ delta: { content: fullText }, message: { role: 'assistant', content: fullText } }],
                 model,
                 usage,
               })
