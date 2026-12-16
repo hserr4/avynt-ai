@@ -603,7 +603,7 @@ app.post('/api/v1/tasks/:id/execute', authAndCsrfMiddleware, async (req, res) =>
     }
 
     if (agent === 'openhands') {
-      const OH_URL = 'http://r1df4yah1b2ewhniztfdkvk5.163.176.48.72.sslip.io';
+      const OH_URL = 'http://r1df4yah1b2ewhniztfdkvk5.163.176.48.72.sslip.io:8081';
       const OH_API_KEY = process.env.OH_SESSION_API_KEYS_0;
 
       try {
