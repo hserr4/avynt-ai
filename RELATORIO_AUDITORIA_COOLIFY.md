@@ -311,3 +311,113 @@ Usuário master com privilégios de administrador criado para gestão da platafo
 - `.gitignore` — package-lock.json
 
 **Commit final:** `8e90add` (push para `main`, deploy realizado no Coolify)
+
+---
+
+## 11. TESTES E2E MASSIVOS — RESULTADOS FINAIS (produção Coolify)
+
+### Suíte 1: Autenticação, Chat, Modelos, Usuários, Infra (18 testes)
+
+Execução contra `http://rltsprtdvenf3ko81o1m1oah.163.176.48.72.sslip.io`:
+
+| # | Cenário | Teste | Resultado |
+|---|---------|-------|-----------|
+| 1 | Autenticação | Login admin (`admin@avynt.ai`) | ✅ PASS |
+| 2 | Autenticação | Login usuário (`e2e@avynt.ai`) | ✅ PASS |
+| 3 | Autenticação | Rejeita senha inválida (401/403) | ✅ PASS |
+| 4 | Autenticação | Rejeita email inexistente (401/404) | ✅ PASS |
+| 5 | Chat | Mensagem simples via `auto` | ✅ PASS |
+| 6 | Chat | Criar planilha de vendas (cenário reportado) | ✅ PASS (27s) |
+| 7 | Chat | Como admin | ✅ PASS |
+| 8 | Chat | Modelo nemotron específico | ✅ PASS |
+| 9 | Chat | 3 mensagens seguidas (estresse) | ✅ PASS |
+| 10 | Modelos | Listar via proxy (338 modelos) | ✅ PASS |
+| 11 | Modelos | Sem auth → 401 | ✅ PASS |
+| 12 | Usuários | Admin lista 52 usuários | ✅ PASS |
+| 13 | Usuários | Comum bloqueado em /users → 403 | ✅ PASS |
+| 14 | Infra | `/api/v1/health` via proxy | ✅ PASS |
+| 15 | Infra | `/health` orquestrador direto → 200 | ✅ PASS |
+| 16 | Infra | `/favicon.svg` → 200 | ✅ PASS |
+| 17 | Frontend | Página carrega React (div#root + bundle) | ✅ PASS |
+| 18 | Frontend | JS bundle carrega (200) | ✅ PASS |
+
+**Resultado Suíte 1: 18/18 passou**
+
+---
+
+### Suíte 2: Tarefas, Aprovações, Arquivos, Agentes, Auditoria (18 testes)
+
+| # | Cenário | Teste | Resultado |
+|---|---------|-------|-----------|
+| 1 | Agentes | Listar agentes | ✅ PASS |
+| 2 | Agentes | Sem auth → 401 | ✅ PASS |
+| 3 | Tarefas | Criar como usuário | ✅ PASS |
+| 4 | Tarefas | Listar tarefas | ✅ PASS |
+| 5 | Tarefas | Buscar por ID | ✅ PASS |
+| 6 | Tarefas | Atualizar status (`completed`) | ✅ PASS |
+| 7 | Tarefas | Executar com agente openhands | ✅ PASS |
+| 8 | Aprovações | Admin lista aprovações | ✅ PASS |
+| 9 | Aprovações | Admin cria aprovação (taskId + action) | ✅ PASS |
+| 10 | Aprovações | Admin decide (approved) | ✅ PASS |
+| 11 | Arquivos | Listar arquivos | ✅ PASS |
+| 12 | Arquivos | Upload TXT | ✅ PASS |
+| 13 | Arquivos | Download arquivo | ✅ PASS |
+| 14 | Arquivos | Upload sem auth → 401 | ✅ PASS |
+| 15 | Auditoria | Admin lista auditoria | ✅ PASS |
+| 16 | Auditoria | Comum bloqueado → 403 | ✅ PASS |
+| 17 | Sessão | Logout usuário | ✅ PASS |
+| 18 | Sessão | Token inválido → 401 | ✅ PASS |
+
+**Resultado Suíte 2: 18/18 passou**
+
+---
+
+### Verificação Final Limpa (15 testes)
+
+| # | Teste | Resultado |
+|---|-------|-----------|
+| 1 | Login admin | ✅ PASS |
+| 2 | Login usuário | ✅ PASS |
+| 3 | Chat cria planilha | ✅ PASS |
+| 4 | Criar tarefa | ✅ PASS |
+| 5 | Atualizar status tarefa | ✅ PASS |
+| 6 | Criar aprovação | ✅ PASS |
+| 7 | Decidir aprovação | ✅ PASS |
+| 8 | Upload arquivo | ✅ PASS |
+| 9 | Download arquivo | ✅ PASS |
+| 10 | Listar modelos | ✅ PASS |
+| 11 | Listar agentes | ✅ PASS |
+| 12 | Token inválido rejeitado | ✅ PASS |
+| 13 | Usuário comum bloqueado /users | ✅ PASS |
+| 14 | Orchestrator /health | ✅ PASS |
+| 15 | Favicon | ✅ PASS |
+
+**Resultado Final Limpo: 15/15 passou**
+
+---
+
+### Total Geral: 51 testes, 51 passaram, 0 falharam (100%)
+
+Todos os cenários de uso real do usuário final estão funcionando na produção Coolify.
+
+---
+
+## 12. ARQUIVOS ALTERADOS NESTA AUDITORIA
+
+- `apps/frontend/index.html` — entrada React
+- `apps/frontend/Dockerfile` — multi-stage + healthcheck
+- `apps/frontend/nginx.conf` — proxy FQDN + streaming
+- `apps/frontend/.dockerignore` — novo
+- `apps/frontend/public/favicon.svg` — novo
+- `apps/frontend/src/App.jsx` — rotas + AuthProvider
+- `apps/frontend/src/components/layout/Layout.jsx` — Outlet + guard
+- `apps/frontend/src/components/chat/*.tsx,*.jsx` — imports, ícones, JSX
+- `apps/frontend/src/components/layout/Sidebar.jsx` — ícone Task→ListTodo
+- `apps/frontend/src/components/dashboard/DashboardPage.jsx` — ícone Task→ListTodo
+- `apps/frontend/src/components/tasks/TasksPage.jsx` — ícone Task→ListTodo
+- `apps/frontend/src/components/ui/*.jsx,*.tsx` — imports cn/types
+- `apps/frontend/src/services/api.js` — streamChatCompletions robusto (JSON concatenado + timeout)
+- `apps/orchestrator-api/src/index.js` — `trust proxy`
+- `.gitignore` — package-lock.json
+
+**Commit final:** `b4125d4` (push para `main`, deploy realizado no Coolify)
