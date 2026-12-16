@@ -17,6 +17,8 @@ VOLUME ["/data/ruflo"]
 
 EXPOSE 3000
 
+USER node
+
 # Inicializa o MCP server do RuFlo e mantém o container ativo
 CMD sh -c "mkdir -p /data/ruflo; npx ruflo mcp start & while true; do sleep 60; done"
 

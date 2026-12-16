@@ -13,6 +13,8 @@ ENV PORT=3000
 
 EXPOSE 3000
 
+USER node
+
 HEALTHCHECK --interval=15s --timeout=10s --retries=5 \
   CMD wget --spider -q http://localhost:3000/health || exit 1
 

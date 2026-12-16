@@ -12,6 +12,8 @@ ENV OPENAI_BASE_URL=http://avynt-freellmapi:3001/v1
 # Porta para healthcheck (se houver API server)
 EXPOSE 3000
 
+USER node
+
 # Volume para persistência de memória/skills
 VOLUME ["/data/hermes"]
 
