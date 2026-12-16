@@ -571,11 +571,23 @@ app.post('/api/v1/chat/completions', authAndCsrfMiddleware, validate(schemaChat)
 // Rotas: Agentes / Workflows (stub de integração)
 // ---------------------------------------------------------------------------
 app.get('/api/v1/agents', authMiddleware, async (req, res) => {
-  res.json([
-    { id: 'hermes', name: 'Hermes', type: 'persistent_agent', status: 'available', description: 'Memória persistente e contexto' },
-    { id: 'ruflo', name: 'RuFlo', type: 'orchestrator', status: 'available', description: 'Orquestração multiagente e swarms' },
-    { id: 'openhands', name: 'OpenHands', type: 'execution_engine', status: 'available', description: 'Execução técnica em workspace isolado' }
-  ]);
+  const agents = [
+    { id: 'hermes', name: 'Hermes', type: 'persistent_agent', description: 'Memória persistente e contexto', url: 'http://srpiw22ebxuq3qecunrnhogt.163.176.48.72.sslip.io/health' },
+    { id: 'ruflo', name: 'RuFlo', type: 'orchestrator', description: 'Orquestração multiagente e swarms', url: 'http://6zr3ab78gp41sunn5fdmmi4r.163.176.48.72.sslip.io/health' },
+    { id: 'openhands', name: 'OpenHands', type: 'execution_engine', description: 'Execução técnica em workspace isolado', url: 'http://r1df4yah1b2ewhniztfdkvk5.163.176.48.72.sslip.io/health' },
+  ];
+
+  const results = await Promise.all(agents.map(async (agent) => {
+    try {
+      const resp = await fetch(agent.url, { signal: AbortSignal.timeout(5000) });
+      const status = resp.ok ? 'available' : 'unhealthy';
+      return { ...agent, status, lastCheck: new Date().toISOString() };
+    } catch (e) {
+      return { ...agent, status: 'unavailable', lastCheck: new Date().toISOString(), error: e.message };
+    }
+  }));
+
+  res.json(results);
 });
 
 app.post('/api/v1/tasks/:id/execute', authAndCsrfMiddleware, async (req, res) => {
@@ -590,13 +602,81 @@ app.post('/api/v1/tasks/:id/execute', authAndCsrfMiddleware, async (req, res) =>
       return res.status(403).json({ error: 'Acesso negado' });
     }
 
-    await pool.query(
-      'UPDATE tasks SET status = $1, agent = $2, updated_at = NOW() WHERE id = $3',
-      ['queued', agent, req.params.id]
-    );
-    await auditLog(req.user.id, 'execute_task', 'task', `Tarefa ${req.params.id} enfileirada para agente ${agent}`);
+    if (agent === 'openhands') {
+      const OH_URL = 'http://r1df4yah1b2ewhniztfdkvk5.163.176.48.72.sslip.io';
+      const OH_API_KEY = process.env.OH_SESSION_API_KEYS_0;
 
-    res.json({ taskId: task.id, status: 'queued', agent, message: 'Tarefa enfileirada para execução. Acompanhe via GET /api/v1/tasks/:id' });
+      try {
+        // Criar conversa no OpenHands
+        const convResp = await fetch(`${OH_URL}/api/conversations`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(OH_API_KEY ? { 'X-Session-API-Key': OH_API_KEY } : {}),
+          },
+          body: JSON.stringify({
+            task_id: task.id,
+            task_title: task.title,
+            task_description: task.description,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+
+        if (!convResp.ok) {
+          throw new Error(`OpenHands conversation creation failed: ${convResp.status}`);
+        }
+
+        const convData = await convResp.json();
+        const conversationId = convData.conversation_id || convData.id;
+
+        // Enviar instrução para o agente
+        const msgResp = await fetch(`${OH_URL}/api/conversations/${conversationId}/messages`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(OH_API_KEY ? { 'X-Session-API-Key': OH_API_KEY } : {}),
+          },
+          body: JSON.stringify({
+            content: task.description || task.title,
+            role: 'user',
+          }),
+          signal: AbortSignal.timeout(30000),
+        });
+
+        if (!msgResp.ok) {
+          throw new Error(`OpenHands message send failed: ${msgResp.status}`);
+        }
+
+        await pool.query(
+          'UPDATE tasks SET status = $1, agent = $2, updated_at = NOW() WHERE id = $3',
+          ['running', agent, req.params.id]
+        );
+        await auditLog(req.user.id, 'execute_task', 'task', `Tarefa ${req.params.id} enviada para OpenHands (conversa ${conversationId})`);
+
+        res.json({
+          taskId: task.id,
+          status: 'running',
+          agent: 'openhands',
+          conversationId,
+          message: 'Tarefa enviada para execução pelo OpenHands. Acompanhe via GET /api/v1/tasks/:id',
+        });
+      } catch (e) {
+        await pool.query(
+          'UPDATE tasks SET status = $1, agent = $2, updated_at = NOW() WHERE id = $3',
+          ['failed', agent, req.params.id]
+        );
+        await auditLog(req.user.id, 'execute_task_failed', 'task', `Tarefa ${req.params.id} falhou no OpenHands: ${e.message}`);
+        res.status(502).json({ error: 'Falha ao executar tarefa via OpenHands', detail: e.message });
+      }
+    } else {
+      // Hermes e RuFlo ainda não têm endpoints HTTP implementados
+      await pool.query(
+        'UPDATE tasks SET status = $1, agent = $2, updated_at = NOW() WHERE id = $3',
+        ['failed', agent, req.params.id]
+      );
+      await auditLog(req.user.id, 'execute_task_failed', 'task', `Tarefa ${req.params.id} não pôde ser executada: agente ${agent} não integrado`);
+      res.status(501).json({ error: `Agente ${agent} não está integrado para execução de tarefas`, available: ['openhands'] });
+    }
   } catch (err) {
     return res.status(400).json({ error: 'ID de tarefa inválido' });
   }
