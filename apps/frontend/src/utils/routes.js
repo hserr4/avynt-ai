@@ -1,8 +1,6 @@
-import React from 'react'
-
 export const routes = {
   LOGIN: '/login',
-  DASHBOARD: '/',
+  DASHBOARD: '/dashboard',
   CHAT: '/chat',
   AGENTS: '/agents',
   TASKS: '/tasks',

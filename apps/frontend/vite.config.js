@@ -6,7 +6,16 @@ export default defineConfig({
   plugins: [react()],
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          'markdown-vendor': ['marked', 'highlight.js/lib/core'],
+          'ui-vendor': ['lucide-react', 'sonner'],
+        },
+      },
+    },
   },
   resolve: {
     alias: {
@@ -20,6 +29,13 @@ export default defineConfig({
         target: 'http://avynt-orchestrator:3000',
         changeOrigin: true,
       },
+      '/health': {
+        target: 'http://avynt-orchestrator:3000',
+        changeOrigin: true,
+      },
     },
+  },
+  test: {
+    environment: 'node',
   },
 })

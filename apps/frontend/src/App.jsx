@@ -1,15 +1,31 @@
+import { Suspense, lazy } from 'react'
 import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom'
+import { Toaster } from 'sonner'
 import { Layout } from './components/layout/Layout'
 import LoginPage from './components/auth/LoginPage'
-import ChatPage from './components/chat/chat-page'
-import DashboardPage from './components/dashboard/DashboardPage'
-import AgentsPage from './components/agents/AgentsPage'
-import TasksPage from './components/tasks/TasksPage'
-import ModelsPage from './components/models/ModelsPage'
-import FilesPage from './components/files/FilesPage'
-import AdminPage from './components/admin/AdminPage'
 import { AuthProvider } from './context/AuthContext'
 import { ChatProvider } from './context/ChatContext'
+import { ThemeProvider, useTheme } from './context/ThemeContext'
+
+const DashboardPage = lazy(() => import('./components/dashboard/DashboardPage'))
+const ChatPage = lazy(() => import('./components/chat/chat-page'))
+const AgentsPage = lazy(() => import('./components/agents/AgentsPage'))
+const TasksPage = lazy(() => import('./components/tasks/TasksPage'))
+const ModelsPage = lazy(() => import('./components/models/ModelsPage'))
+const FilesPage = lazy(() => import('./components/files/FilesPage'))
+const AdminPage = lazy(() => import('./components/admin/AdminPage'))
+
+function PageFallback() {
+  return (
+    <div className="flex h-full min-h-[240px] items-center justify-center">
+      <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+    </div>
+  )
+}
+
+function withSuspense(node) {
+  return <Suspense fallback={<PageFallback />}>{node}</Suspense>
+}
 
 const router = createBrowserRouter([
   {
@@ -20,30 +36,32 @@ const router = createBrowserRouter([
       </ChatProvider>
     ),
     children: [
-      { index: true, element: <NavigateToChat /> },
-      { path: 'dashboard', element: <DashboardPage /> },
-      { path: 'chat', element: <ChatPage /> },
-      { path: 'agents', element: <AgentsPage /> },
-      { path: 'tasks', element: <TasksPage /> },
-      { path: 'models', element: <ModelsPage /> },
-      { path: 'files', element: <FilesPage /> },
-      { path: 'admin', element: <AdminPage /> },
+      { index: true, element: <Navigate to="/dashboard" replace /> },
+      { path: 'dashboard', element: withSuspense(<DashboardPage />) },
+      { path: 'chat', element: withSuspense(<ChatPage />) },
+      { path: 'agents', element: withSuspense(<AgentsPage />) },
+      { path: 'tasks', element: withSuspense(<TasksPage />) },
+      { path: 'models', element: withSuspense(<ModelsPage />) },
+      { path: 'files', element: withSuspense(<FilesPage />) },
+      { path: 'admin', element: withSuspense(<AdminPage />) },
     ],
   },
   { path: '/login', element: <LoginPage /> },
+  { path: '*', element: <Navigate to="/dashboard" replace /> },
 ])
 
-function NavigateToChat() {
-  return <Navigate to="/chat" replace />
+function AppToaster() {
+  const { theme } = useTheme()
+  return <Toaster position="top-right" richColors theme={theme} />
 }
 
-function AppInner() {
-  // AuthProvider no topo: LoginPage e Layout compartilham o mesmo contexto
+export default function App() {
   return (
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <RouterProvider router={router} />
+        <AppToaster />
+      </AuthProvider>
+    </ThemeProvider>
   )
 }
-
-export default AppInner

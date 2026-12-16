@@ -1,152 +1,244 @@
 import * as React from 'react'
-import { Copy, Edit, Trash2, RefreshCw, ThumbsUp, ThumbsDown, Loader2, FileText, Code2, FileImage, FileSpreadsheet, Presentation } from 'lucide-react'
-import { Markdown } from '../ui/markdown'
-import { Button } from '../ui'
+import {
+  Copy,
+  Check,
+  Pencil,
+  RefreshCw,
+  ThumbsUp,
+  ThumbsDown,
+  FileText,
+  Download,
+  Sparkles,
+  Clock,
+} from 'lucide-react'
+import { Markdown, type ExtractedCodeBlock } from '../ui/markdown'
+import { Badge, Button } from '../ui'
 import { cn } from '../../utils/cn'
-import type { Message, Artifact } from '../../types'
+import type { Message as MessageType } from '../../types'
 
 interface MessageProps {
-  message: Message
+  message: MessageType
   isStreaming?: boolean
   onCopy: (content: string) => void
   onRegenerate: () => void
   onEdit: (content: string) => void
   onFeedback: (type: 'positive' | 'negative') => void
+  onDownloadFile?: (fileId: string, filename?: string) => void
+  onOpenArtifact?: (block: ExtractedCodeBlock) => void
 }
 
-const ICON_MAP: Record<string, React.ElementType> = {
-  'text': FileText,
-  'code': Code2,
-  'spreadsheet': FileSpreadsheet,
-  'document': FileText,
-  'presentation': Presentation,
-  'image': FileImage,
-  'file': FileText,
-}
-
-export function Message({ message, isStreaming = false, onCopy, onRegenerate, onEdit, onFeedback }: MessageProps) {
+export function Message({
+  message,
+  isStreaming = false,
+  onCopy,
+  onRegenerate,
+  onEdit,
+  onFeedback,
+  onDownloadFile,
+  onOpenArtifact,
+}: MessageProps) {
   const isUser = message.role === 'user'
   const [copied, setCopied] = React.useState(false)
-  const [feedback, setFeedback] = React.useState<'positive' | 'negative' | null>(null)
+  const [editing, setEditing] = React.useState(false)
+  const [draft, setDraft] = React.useState(message.content)
 
   const handleCopy = () => {
     onCopy(message.content)
     setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    setTimeout(() => setCopied(false), 1800)
   }
 
-  const renderArtifacts = () => {
-    if (!message.artifacts || message.artifacts.length === 0) return null
-    return (
-      <div className="mt-3 space-y-2">
-        {message.artifacts.map((artifact) => {
-          const Icon = ICON_MAP[artifact.type] || FileText
-          return (
-            <div key={artifact.id} className="flex items-start gap-3 p-3 rounded-lg border border-border bg-muted dark:bg-gray-800/50">
-              <div className="flex-shrink-0 mt-0.5">
-                <Icon size={16} className="text-avynt-600 dark:text-avynt-400" />
-              </div>
-              <div className="flex-1">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-medium text-foreground dark:text-white">{artifact.name}</span>
-                  <span className="text-xs text-muted-foreground dark:text-gray-400">{artifact.type}</span>
-                </div>
-                {artifact.content && (
-                  <div className="mt-1 max-h-48 overflow-y-auto p-2 rounded border border-border/50 text-xs font-mono text-muted-foreground dark:text-gray-300 bg-background dark:bg-gray-900">
-                    {artifact.content.length > 500 ? artifact.content.slice(0, 500) + '...' : artifact.content}
-                  </div>
-                )}
-                {artifact.file_id && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <Button size="sm" variant="outline" onClick={() => {}}>
-                      <span className="flex items-center gap-1">
-                        <FileText size={12} /> Baixar {artifact.file_name || artifact.name}
-                      </span>
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    )
+  const handleSaveEdit = () => {
+    if (draft.trim()) {
+      onEdit(draft.trim())
+    }
+    setEditing(false)
   }
 
   return (
-    <div className={cn(
-      'flex gap-3 max-w-[85%]',
-      isUser ? 'flex-row-reverse ml-auto' : 'ml-0'
-    )}>
-    {!isUser && (
-      <div className="flex-shrink-0 mt-1">
-        <div className="w-8 h-8 rounded-full bg-avynt-600 flex items-center justify-center text-white text-xs font-bold">
-          A
+    <div
+      className={cn(
+        'group flex gap-3 w-full',
+        isUser ? 'justify-end' : 'justify-start'
+      )}
+    >
+      {!isUser && (
+        <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-avynt-500 to-indigo-600 text-white shadow-sm">
+          <Sparkles className="h-4 w-4" />
+        </div>
+      )}
+
+      <div
+        className={cn(
+          'flex flex-col max-w-[88%] sm:max-w-[82%]',
+          isUser ? 'items-end' : 'items-start'
+        )}
+      >
+        <div
+          className={cn(
+            'rounded-2xl px-4 py-3 text-sm shadow-sm',
+            isUser
+              ? 'bg-primary text-primary-foreground rounded-tr-sm'
+              : 'border border-border bg-surface text-foreground rounded-tl-sm'
+          )}
+        >
+          {editing ? (
+            <div className="space-y-2 min-w-[260px] sm:min-w-[420px]">
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                rows={4}
+                className="w-full rounded-lg border border-border bg-background p-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
+              />
+              <div className="flex justify-end gap-2">
+                <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+                  Cancelar
+                </Button>
+                <Button size="sm" onClick={handleSaveEdit}>
+                  Salvar
+                </Button>
+              </div>
+            </div>
+          ) : isUser ? (
+            <div className="whitespace-pre-wrap leading-relaxed">{message.content}</div>
+          ) : (
+            <div>
+              <Markdown content={message.content} onOpenArtifact={onOpenArtifact} />
+              {isStreaming && (
+                <span className="ml-1 inline-block h-4 w-2 animate-pulse rounded-sm bg-primary align-middle" />
+              )}
+            </div>
+          )}
+
+          {message.artifacts && message.artifacts.length > 0 && (
+            <div className="mt-3 space-y-2">
+              {message.artifacts.map((artifact) => (
+                <div
+                  key={artifact.id}
+                  className={cn(
+                    'flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-xs',
+                    isUser
+                      ? 'border-white/20 bg-white/10 text-white'
+                      : 'border-border bg-surface-elevated text-foreground'
+                  )}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="h-4 w-4 shrink-0" />
+                    <span className="truncate font-medium">
+                      {artifact.file_name || artifact.name}
+                    </span>
+                  </div>
+                  {artifact.file_id && onDownloadFile && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onDownloadFile(artifact.file_id!, artifact.file_name || artifact.name)
+                      }
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium hover:bg-black/15 transition-colors"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Baixar
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Metadata + Actions */}
+        <div
+          className={cn(
+            'mt-1.5 flex flex-wrap items-center gap-2 px-1 text-[11px] text-muted-foreground',
+            isUser && 'justify-end'
+          )}
+        >
+          <span>{isUser ? 'Você' : 'AVYNT AI'}</span>
+
+          {!isUser && message.model && (
+            <Badge variant="outline" className="py-0 px-2 text-[10px] font-mono">
+              {message.model}
+            </Badge>
+          )}
+
+          {!isUser && message.latencyMs && (
+            <span className="inline-flex items-center gap-1 text-[10px]">
+              <Clock className="h-3 w-3" />
+              {(message.latencyMs / 1000).toFixed(1)}s
+            </span>
+          )}
+
+          {!isUser && message.usage?.total_tokens && (
+            <span className="text-[10px] font-mono">
+              {message.usage.total_tokens} tokens
+            </span>
+          )}
+
+          {!isStreaming && (
+            <div className="flex items-center gap-0.5 opacity-70 group-hover:opacity-100 transition-opacity">
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="rounded-md p-1 hover:bg-accent hover:text-foreground"
+                title="Copiar mensagem"
+              >
+                {copied ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft(message.content)
+                  setEditing(true)
+                }}
+                className="rounded-md p-1 hover:bg-accent hover:text-foreground"
+                title="Editar mensagem"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+
+              {!isUser && (
+                <>
+                  <button
+                    type="button"
+                    onClick={onRegenerate}
+                    className="rounded-md p-1 hover:bg-accent hover:text-foreground"
+                    title="Regenerar resposta"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onFeedback('positive')}
+                    className={cn(
+                      'rounded-md p-1 hover:bg-accent',
+                      message.feedback === 'positive' && 'text-emerald-500'
+                    )}
+                    title="Resposta útil"
+                  >
+                    <ThumbsUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onFeedback('negative')}
+                    className={cn(
+                      'rounded-md p-1 hover:bg-accent',
+                      message.feedback === 'negative' && 'text-destructive'
+                    )}
+                    title="Pode melhorar"
+                  >
+                    <ThumbsDown className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
-    )}
-    <div className={cn(
-      'flex flex-col max-w-full',
-      isUser ? 'ml-3' : 'mr-3'
-    )}>
-      <div className={cn(
-        'rounded-xl px-4 py-3 text-sm',
-        isUser
-          ? 'bg-avynt-600 text-white rounded-tr-none'
-          : 'bg-muted dark:bg-gray-800 text-foreground dark:text-white rounded-tl-none'
-      )}>
-        <Markdown content={message.content} />
-        {isStreaming && (
-          <span className="animate-pulse inline-block">▋</span>
-        )}
-      </div>
-      <div className="flex items-center justify-between mt-1">
-        <span className="text-[10px] text-muted-foreground dark:text-gray-400">
-          {message.role === 'user' ? 'Você' : 'AVYNT AI'}
-        </span>
-        {!isUser && (
-          <div className="flex items-center gap-1">
-            {!isStreaming && (
-              <>
-                <Button size="smIcon" variant="ghost" onClick={() => handleCopy()} title="Copiar">
-                  {copied ? (
-                    <svg className="w-4 h-4 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7"></path></svg>
-                  ) : (
-                    <Copy size={14} />
-                  )}
-                </Button>
-                <Button size="smIcon" variant="ghost" onClick={onRegenerate} title="Regenerar">
-                  <RefreshCw size={14} />
-                </Button>
-                <Button size="smIcon" variant="ghost" onClick={() => onEdit(message.content)} title="Editar">
-                  <Edit size={14} />
-                </Button>
-                <div className="flex items-center gap-1">
-                  <Button
-                    size="smIcon"
-                    variant={feedback === 'positive' ? 'success' : 'ghost'}
-                    onClick={() => onFeedback('positive')}
-                    title="Gostei"
-                  >
-                    <ThumbsUp size={14} />
-                  </Button>
-                  <Button
-                    size="smIcon"
-                    variant={feedback === 'negative' ? 'destructive' : 'ghost'}
-                    onClick={() => onFeedback('negative')}
-                    title="Não gostei"
-                  >
-                    <ThumbsDown size={14} />
-                  </Button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </div>
     </div>
-    {renderArtifacts()}
-  </div>
-)
-
+  )
 }

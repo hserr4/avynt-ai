@@ -1,158 +1,266 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
 import { api } from '../services/api'
-import type { Conversation, Message, Model, Artifact, ChatState, ModelState } from '../types'
+import { useAuth } from './AuthContext'
+import { AGENT_MODES } from '../data/playbooks'
+import type { AgentMode, Conversation, Message, Model } from '../types'
 
-const ChatContext = createContext<{
+interface SendOptions {
+  conversationOverride?: Conversation
+  agentMode?: AgentMode
+  modelOverride?: string
+}
+
+interface ChatContextValue {
   conversations: Conversation[]
   currentConversation: Conversation | null
   messages: Message[]
   isLoading: boolean
   error: string | null
   models: Model[]
-  selectedModel: string | null
+  selectedModel: string
   modelsLoading: boolean
-  createConversation: (title?: string, modelId?: string) => Promise<void>
-  loadConversation: (id: string) => Promise<void>
-  sendMessage: (content: string, files?: File[]) => Promise<void>
+  createConversation: (options?: {
+    title?: string
+    modelId?: string
+    agentMode?: AgentMode
+    systemPrompt?: string
+  }) => Conversation
+  loadConversation: (id: string) => void
+  renameConversation: (id: string, title: string) => void
+  updateConversationSettings: (
+    id: string,
+    patch: Partial<Pick<Conversation, 'agentMode' | 'systemPrompt' | 'temperature' | 'maxTokens' | 'model'>>
+  ) => void
+  sendMessage: (content: string, files?: File[], options?: SendOptions) => Promise<void>
   stopGeneration: () => void
   regenerateMessage: (messageId: string) => Promise<void>
-  editMessage: (messageId: string, newContent: string) => Promise<void>
-  deleteConversation: (id: string) => Promise<void>
-  toggleFavorite: (id: string) => Promise<void>
+  editMessage: (messageId: string, newContent: string) => void
+  setMessageFeedback: (messageId: string, type: 'positive' | 'negative') => void
+  deleteConversation: (id: string) => void
+  toggleFavorite: (id: string) => void
   loadModels: () => Promise<void>
   selectModel: (modelId: string) => void
-  uploadFile: (file: File) => Promise<any>
-  downloadFile: (id: string) => Promise<void>
-  abortController: AbortController | null
-}>({
+  downloadFile: (id: string, filename?: string) => Promise<void>
+  clearError: () => void
+}
+
+const ChatContext = createContext<ChatContextValue>({
   conversations: [],
   currentConversation: null,
   messages: [],
   isLoading: false,
   error: null,
   models: [],
-  selectedModel: null,
+  selectedModel: 'auto',
   modelsLoading: false,
-  createConversation: async () => {},
-  loadConversation: async () => {},
+  createConversation: () => ({
+    id: '',
+    title: '',
+    created_at: '',
+    updated_at: '',
+    messages: [],
+  }),
+  loadConversation: () => {},
+  renameConversation: () => {},
+  updateConversationSettings: () => {},
   sendMessage: async () => {},
   stopGeneration: () => {},
   regenerateMessage: async () => {},
-  editMessage: async () => {},
-  deleteConversation: async () => {},
-  toggleFavorite: async () => {},
+  editMessage: () => {},
+  setMessageFeedback: () => {},
+  deleteConversation: () => {},
+  toggleFavorite: () => {},
   loadModels: async () => {},
   selectModel: () => {},
-  uploadFile: async () => {},
   downloadFile: async () => {},
-  abortController: null,
+  clearError: () => {},
 })
 
+function normalizeModel(raw: any): Model {
+  const id = raw.id || raw.model || raw.name || 'auto'
+  const inferredProvider =
+    raw.provider ||
+    raw.owned_by ||
+    (id.includes('/') ? id.split('/')[0] : id === 'auto' || id === 'fusion' ? 'avynt-router' : 'freellmapi')
+
+  return {
+    id,
+    name: raw.name || id,
+    provider: inferredProvider,
+    context_window: raw.context_window || raw.max_context_length,
+    capabilities: raw.capabilities || [],
+    available: raw.available !== false,
+    owned_by: raw.owned_by,
+  }
+}
+
 export function ChatProvider({ children }: { children: React.ReactNode }) {
+  const { user, isAuthenticated } = useAuth()
+  const storageKey = `avynt_conversations_${user?.id || 'guest'}`
+
   const [conversations, setConversations] = useState<Conversation[]>([])
-  const [currentConversation, setCurrentConversation] = useState<Conversation | null>(null)
-  const [messages, setMessages] = useState<Message[]>([])
+  const [currentConversationId, setCurrentConversationId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [models, setModels] = useState<Model[]>([])
-  const [selectedModel, setSelectedModel] = useState<string | null>(null)
+  const [selectedModel, setSelectedModel] = useState<string>(() => {
+    return localStorage.getItem('avynt_default_model') || 'auto'
+  })
   const [modelsLoading, setModelsLoading] = useState(false)
   const abortControllerRef = useRef<AbortController | null>(null)
 
-  const loadConversations = useCallback(async () => {
-    try {
-      const data = await api.getConversations()
-      setConversations(Array.isArray(data) ? data : [])
-    } catch {
-      // Conversations endpoint may not exist yet, use localStorage fallback
-      const stored = localStorage.getItem('avynt_conversations')
-      if (stored) {
-        setConversations(JSON.parse(stored))
+  const currentConversation =
+    conversations.find((c) => c.id === currentConversationId) || null
+  const messages = currentConversation?.messages || []
+
+  const persistConversations = useCallback(
+    (next: Conversation[]) => {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(next))
+      } catch {
+        // Ignore quota errors
       }
+    },
+    [storageKey]
+  )
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(storageKey)
+      if (stored) {
+        const parsed: Conversation[] = JSON.parse(stored)
+        setConversations(Array.isArray(parsed) ? parsed : [])
+        if (parsed.length > 0) {
+          setCurrentConversationId((prev) =>
+            prev && parsed.some((c) => c.id === prev) ? prev : parsed[0].id
+          )
+        } else {
+          setCurrentConversationId(null)
+        }
+      } else {
+        setConversations([])
+        setCurrentConversationId(null)
+      }
+    } catch {
+      setConversations([])
+      setCurrentConversationId(null)
     }
-  }, [])
+  }, [storageKey])
 
   const loadModels = useCallback(async () => {
+    if (!isAuthenticated) return
     setModelsLoading(true)
     try {
       const data = await api.getModels()
-      const modelsData = Array.isArray(data) ? data : data.data || []
-      setModels(modelsData.map((m: any) => ({
-        id: m.id || m.model || m.name,
-        name: m.name || m.id || m.model,
-        provider: m.provider || 'unknown',
-        context_window: m.context_window,
-        capabilities: m.capabilities || [],
-        available: m.available !== false,
-      })))
-      if (modelsData.length > 0 && !selectedModel) {
-        setSelectedModel(modelsData[0].id || modelsData[0].model || modelsData[0].name)
-      }
-    } catch (err) {
-      console.error('Failed to load models:', err)
+      const rawList = Array.isArray(data) ? data : data?.data || []
+      const normalized = rawList.map(normalizeModel)
+      // Ensure 'auto' router is always first if present or add fallback entry
+      const hasAuto = normalized.some((m: Model) => m.id === 'auto')
+      const finalModels: Model[] = hasAuto
+        ? normalized
+        : [
+            {
+              id: 'auto',
+              name: 'auto (Roteamento Inteligente)',
+              provider: 'avynt-router',
+              available: true,
+            },
+            ...normalized,
+          ]
+      setModels(finalModels)
+    } catch {
+      setModels([
+        {
+          id: 'auto',
+          name: 'auto (Roteamento Inteligente)',
+          provider: 'avynt-router',
+          available: true,
+        },
+      ])
     } finally {
       setModelsLoading(false)
     }
-  }, [selectedModel])
+  }, [isAuthenticated])
 
   useEffect(() => {
-    loadConversations()
     loadModels()
-  }, [loadConversations, loadModels])
+  }, [loadModels])
 
-  const createConversation = useCallback(async (title = 'Nova Conversa', modelId?: string) => {
-    try {
-      setIsLoading(true)
-      const conversation: Conversation = {
+  const updateConversations = useCallback(
+    (updater: (prev: Conversation[]) => Conversation[]) => {
+      setConversations((prev) => {
+        const next = updater(prev)
+        persistConversations(next)
+        return next
+      })
+    },
+    [persistConversations]
+  )
+
+  const createConversation = useCallback(
+    (options?: {
+      title?: string
+      modelId?: string
+      agentMode?: AgentMode
+      systemPrompt?: string
+    }): Conversation => {
+      const mode = options?.agentMode || 'direct'
+      const modeCfg = AGENT_MODES.find((m) => m.id === mode)
+      const now = new Date().toISOString()
+      const newConv: Conversation = {
         id: crypto.randomUUID(),
-        title,
-        user_id: 0, // Will be set by backend
-        model: modelId || selectedModel,
+        title: options?.title || 'Nova conversa',
+        user_id: user?.id,
+        model: options?.modelId || selectedModel || 'auto',
+        agentMode: mode,
+        systemPrompt: options?.systemPrompt ?? modeCfg?.systemPrompt ?? '',
+        temperature: 0.4,
+        maxTokens: 2048,
         is_favorite: false,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        created_at: now,
+        updated_at: now,
         messages: [],
       }
+      updateConversations((prev) => [newConv, ...prev])
+      setCurrentConversationId(newConv.id)
+      return newConv
+    },
+    [selectedModel, updateConversations, user?.id]
+  )
 
-      // Try backend first, fallback to localStorage
-      try {
-        const created = await api.createConversation({ title, model: conversation.model })
-        conversation.id = created.id || conversation.id
-      } catch {
-        // Backend may not have conversations endpoint yet
-      }
+  const loadConversation = useCallback((id: string) => {
+    setCurrentConversationId(id)
+    setError(null)
+  }, [])
 
-      const updated = [...conversations, conversation]
-      setConversations(updated)
-      localStorage.setItem('avynt_conversations', JSON.stringify(updated))
-      setCurrentConversation(conversation)
-      setMessages([])
-    } finally {
-      setIsLoading(false)
-    }
-  }, [conversations, selectedModel])
+  const renameConversation = useCallback(
+    (id: string, title: string) => {
+      const clean = title.trim()
+      if (!clean) return
+      updateConversations((prev) =>
+        prev.map((c) =>
+          c.id === id ? { ...c, title: clean, updated_at: new Date().toISOString() } : c
+        )
+      )
+    },
+    [updateConversations]
+  )
 
-  const loadConversation = useCallback(async (id: string) => {
-    try {
-      setIsLoading(true)
-      const conv = conversations.find(c => c.id === id)
-      if (conv) {
-        setCurrentConversation(conv)
-        setMessages(conv.messages || [])
-      } else {
-        // Try backend
-        try {
-          const data = await api.getConversation(id)
-          setCurrentConversation(data)
-          setMessages(data.messages || [])
-        } catch {
-          // Conversation not found
-        }
-      }
-    } finally {
-      setIsLoading(false)
-    }
-  }, [conversations])
+  const updateConversationSettings = useCallback(
+    (
+      id: string,
+      patch: Partial<
+        Pick<Conversation, 'agentMode' | 'systemPrompt' | 'temperature' | 'maxTokens' | 'model'>
+      >
+    ) => {
+      updateConversations((prev) =>
+        prev.map((c) =>
+          c.id === id ? { ...c, ...patch, updated_at: new Date().toISOString() } : c
+        )
+      )
+    },
+    [updateConversations]
+  )
 
   const stopGeneration = useCallback(() => {
     if (abortControllerRef.current) {
@@ -162,262 +270,308 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(false)
   }, [])
 
-  const sendMessage = useCallback(async (content: string, files?: File[]) => {
-    if (!currentConversation) {
-      await createConversation('Nova Conversa', selectedModel)
-    }
+  const runCompletion = useCallback(
+    async (conv: Conversation, historyForApi: Message[], targetAssistantId: string) => {
+      setIsLoading(true)
+      setError(null)
+      const controller = new AbortController()
+      abortControllerRef.current = controller
+      const startedAt = performance.now()
 
-    const userMessage: Message = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content,
-      created_at: new Date().toISOString(),
-    }
+      const systemText = conv.systemPrompt?.trim()
+      const payloadMessages = [
+        ...(systemText ? [{ role: 'system', content: systemText }] : []),
+        ...historyForApi.map((m) => ({ role: m.role, content: m.content })),
+      ]
 
-    setMessages(prev => [...prev, userMessage])
-    setIsLoading(true)
-    setError(null)
+      const activeModel = conv.model || selectedModel || 'auto'
 
-    // Handle file uploads
-    if (files && files.length > 0) {
-      for (const file of files) {
-        try {
-          const uploadResult = await api.uploadFile(file, currentConversation?.id)
-          // Add file message
-          const fileMessage: Message = {
-            id: crypto.randomUUID(),
-            role: 'user',
-            content: `[Arquivo anexado: ${file.name}]`,
-            created_at: new Date().toISOString(),
-            artifacts: [{
+      try {
+        await api.streamChatCompletions(
+          {
+            model: activeModel,
+            messages: payloadMessages,
+            temperature: conv.temperature ?? 0.4,
+            max_tokens: conv.maxTokens ?? 2048,
+            stream: false,
+          },
+          (chunk: any) => {
+            const deltaText =
+              chunk?.choices?.[0]?.delta?.content ??
+              chunk?.choices?.[0]?.message?.content ??
+              ''
+            if (!deltaText) return
+            const elapsed = Math.round(performance.now() - startedAt)
+
+            updateConversations((prev) =>
+              prev.map((c) => {
+                if (c.id !== conv.id) return c
+                const exists = c.messages.some((m) => m.id === targetAssistantId)
+                const nextMessages = exists
+                  ? c.messages.map((m) =>
+                      m.id === targetAssistantId
+                        ? {
+                            ...m,
+                            content: m.content + deltaText,
+                            model: chunk?.model || activeModel,
+                            usage: chunk?.usage || m.usage,
+                            latencyMs: elapsed,
+                          }
+                        : m
+                    )
+                  : [
+                      ...c.messages,
+                      {
+                        id: targetAssistantId,
+                        role: 'assistant' as const,
+                        content: deltaText,
+                        created_at: new Date().toISOString(),
+                        model: chunk?.model || activeModel,
+                        agentMode: conv.agentMode || 'direct',
+                        usage: chunk?.usage,
+                        latencyMs: elapsed,
+                      },
+                    ]
+                return {
+                  ...c,
+                  messages: nextMessages,
+                  updated_at: new Date().toISOString(),
+                }
+              })
+            )
+          },
+          () => {
+            setIsLoading(false)
+            abortControllerRef.current = null
+          },
+          (err: Error) => {
+            setError(err.message)
+            setIsLoading(false)
+            abortControllerRef.current = null
+          },
+          controller.signal
+        )
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          setError(err?.message || 'Falha ao obter resposta do modelo')
+        }
+        setIsLoading(false)
+        abortControllerRef.current = null
+      }
+    },
+    [selectedModel, updateConversations]
+  )
+
+  const sendMessage = useCallback(
+    async (content: string, files?: File[], options?: SendOptions) => {
+      const trimmed = content.trim()
+      if (!trimmed && (!files || files.length === 0)) return
+
+      const conv =
+        options?.conversationOverride ||
+        currentConversation ||
+        createConversation({
+          title: trimmed ? trimmed.slice(0, 48) : 'Análise de arquivos',
+          modelId: options?.modelOverride || selectedModel,
+          agentMode: options?.agentMode || 'direct',
+        })
+
+      const uploadedArtifacts: NonNullable<Message['artifacts']> = []
+
+      if (files && files.length > 0) {
+        for (const file of files) {
+          try {
+            const res = await api.uploadFile(file)
+            uploadedArtifacts.push({
               id: crypto.randomUUID(),
               type: 'file',
               name: file.name,
-              file_id: uploadResult.id,
-              file_name: file.name,
+              file_id: res.id,
+              file_name: res.original_name || file.name,
               mime_type: file.type,
               size: file.size,
               created_at: new Date().toISOString(),
-            }],
+            })
+          } catch (err: any) {
+            setError(`Falha no upload de ${file.name}: ${err.message}`)
           }
-          setMessages(prev => [...prev, fileMessage])
-        } catch (err) {
-          setError(`Erro no upload do arquivo ${file.name}: ${(err as Error).message}`)
         }
       }
-    }
 
-    abortControllerRef.current = new AbortController()
+      const attachmentContext =
+        uploadedArtifacts.length > 0
+          ? `\n\n[Arquivos anexados pelo usuário: ${uploadedArtifacts.map((a) => a.name).join(', ')}]`
+          : ''
 
-    try {
-      await api.streamChatCompletions(
-        {
-          model: currentConversation?.model || selectedModel,
-          messages: [...messages, userMessage].map(m => ({ role: m.role, content: m.content })),
-          stream: true,
-        },
-        (chunk: any) => {
-          // Handle streaming chunks
-          if (chunk.choices?.[0]?.delta?.content) {
-            const content = chunk.choices[0].delta.content
-            setMessages(prev => {
-              const last = prev[prev.length - 1]
-              if (last?.role === 'assistant' && last.id.startsWith('stream-')) {
-                return [
-                  ...prev.slice(0, -1),
-                  { ...last, content: last.content + content },
-                ]
+      const userMessage: Message = {
+        id: crypto.randomUUID(),
+        role: 'user',
+        content: `${trimmed || 'Analise os arquivos anexados.'}${attachmentContext}`,
+        created_at: new Date().toISOString(),
+        artifacts: uploadedArtifacts.length > 0 ? uploadedArtifacts : undefined,
+      }
+
+      const autoTitle =
+        conv.messages.length === 0 && conv.title === 'Nova conversa' && trimmed
+          ? trimmed.length > 48
+            ? `${trimmed.slice(0, 48)}...`
+            : trimmed
+          : conv.title
+
+      const updatedConv: Conversation = {
+        ...conv,
+        title: autoTitle,
+        agentMode: options?.agentMode || conv.agentMode || 'direct',
+        model: options?.modelOverride || conv.model || selectedModel,
+        messages: [...conv.messages, userMessage],
+        updated_at: new Date().toISOString(),
+      }
+
+      updateConversations((prev) => {
+        const exists = prev.some((c) => c.id === updatedConv.id)
+        if (!exists) return [updatedConv, ...prev]
+        return prev.map((c) => (c.id === updatedConv.id ? updatedConv : c))
+      })
+      setCurrentConversationId(updatedConv.id)
+
+      const assistantId = `stream-${crypto.randomUUID()}`
+      await runCompletion(updatedConv, updatedConv.messages, assistantId)
+    },
+    [createConversation, currentConversation, runCompletion, selectedModel, updateConversations]
+  )
+
+  const regenerateMessage = useCallback(
+    async (messageId: string) => {
+      if (!currentConversation) return
+      const idx = currentConversation.messages.findIndex((m) => m.id === messageId)
+      if (idx === -1) return
+
+      const truncated = currentConversation.messages.slice(0, idx)
+      const hasUser = truncated.some((m) => m.role === 'user')
+      if (!hasUser) return
+
+      const updatedConv: Conversation = {
+        ...currentConversation,
+        messages: truncated,
+        updated_at: new Date().toISOString(),
+      }
+      updateConversations((prev) =>
+        prev.map((c) => (c.id === updatedConv.id ? updatedConv : c))
+      )
+
+      const assistantId = `stream-${crypto.randomUUID()}`
+      await runCompletion(updatedConv, truncated, assistantId)
+    },
+    [currentConversation, runCompletion, updateConversations]
+  )
+
+  const editMessage = useCallback(
+    (messageId: string, newContent: string) => {
+      if (!currentConversation) return
+      updateConversations((prev) =>
+        prev.map((c) =>
+          c.id === currentConversation.id
+            ? {
+                ...c,
+                messages: c.messages.map((m) =>
+                  m.id === messageId ? { ...m, content: newContent } : m
+                ),
+                updated_at: new Date().toISOString(),
               }
-              return [
-                ...prev,
-                {
-                  id: 'stream-' + userMessage.id,
-                  role: 'assistant',
-                  content,
-                  created_at: new Date().toISOString(),
-                },
-              ]
-            })
-          }
-        },
-        () => {
-          // Stream done
-          setIsLoading(false)
-          abortControllerRef.current = null
-          // Save conversation
-          saveConversation()
-        },
-        (err: Error) => {
-          setError(err.message)
-          setIsLoading(false)
-          abortControllerRef.current = null
-        }
+            : c
+        )
       )
-    } catch (err: any) {
-      setError(err.message)
-      setIsLoading(false)
-      abortControllerRef.current = null
-    }
-  }, [currentConversation, selectedModel, messages, userMessage])
+    },
+    [currentConversation, updateConversations]
+  )
 
-  const regenerateMessage = useCallback(async (messageId: string) => {
-    const msgIndex = messages.findIndex(m => m.id === messageId)
-    if (msgIndex === -1) return
-
-    const message = messages[msgIndex]
-    if (message.role !== 'assistant') return
-
-    // Get the previous user message
-    const userMsgIndex = messages.lastIndexOf(
-      messages.find(m => m.role === 'user' && messages.indexOf(m) < msgIndex) || messages[0]
-    )
-
-    if (userMsgIndex === -1) return
-
-    const userMessage = messages[userMsgIndex]
-    setMessages(prev => prev.filter((_, i) => i >= msgIndex))
-    setIsLoading(true)
-
-    try {
-      await api.streamChatCompletions(
-        {
-          model: currentConversation?.model || selectedModel,
-          messages: messages.slice(0, userMsgIndex + 1).map(m => ({ role: m.role, content: m.content })),
-          stream: true,
-        },
-        (chunk: any) => {
-          if (chunk.choices?.[0]?.delta?.content) {
-            const content = chunk.choices[0].delta.content
-            setMessages(prev => {
-              const last = prev[prev.length - 1]
-              if (last?.role === 'assistant' && last.id.startsWith('stream-')) {
-                return [
-                  ...prev.slice(0, -1),
-                  { ...last, content: last.content + content },
-                ]
+  const setMessageFeedback = useCallback(
+    (messageId: string, type: 'positive' | 'negative') => {
+      if (!currentConversation) return
+      updateConversations((prev) =>
+        prev.map((c) =>
+          c.id === currentConversation.id
+            ? {
+                ...c,
+                messages: c.messages.map((m) =>
+                  m.id === messageId
+                    ? { ...m, feedback: m.feedback === type ? null : type }
+                    : m
+                ),
               }
-              return [
-                ...prev,
-                {
-                  id: 'stream-' + messageId,
-                  role: 'assistant',
-                  content,
-                  created_at: new Date().toISOString(),
-                },
-              ]
-            })
-          }
-        },
-        () => {
-          setIsLoading(false)
-          saveConversation()
-        },
-        (err: Error) => {
-          setError(err.message)
-          setIsLoading(false)
+            : c
+        )
+      )
+    },
+    [currentConversation, updateConversations]
+  )
+
+  const deleteConversation = useCallback(
+    (id: string) => {
+      updateConversations((prev) => {
+        const next = prev.filter((c) => c.id !== id)
+        if (currentConversationId === id) {
+          setCurrentConversationId(next[0]?.id || null)
         }
-      )
-    } catch (err: any) {
-      setError(err.message)
-      setIsLoading(false)
-    }
-  }, [messages, currentConversation, selectedModel])
+        return next
+      })
+    },
+    [currentConversationId, updateConversations]
+  )
 
-  const editMessage = useCallback(async (messageId: string, newContent: string) => {
-    setMessages(prev =>
-      prev.map(m =>
-        m.id === messageId ? { ...m, content: newContent } : m
+  const toggleFavorite = useCallback(
+    (id: string) => {
+      updateConversations((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, is_favorite: !c.is_favorite } : c))
       )
-    )
-    saveConversation()
+    },
+    [updateConversations]
+  )
+
+  const selectModel = useCallback(
+    (modelId: string) => {
+      setSelectedModel(modelId)
+      localStorage.setItem('avynt_default_model', modelId)
+      if (currentConversation) {
+        updateConversationSettings(currentConversation.id, { model: modelId })
+      }
+    },
+    [currentConversation, updateConversationSettings]
+  )
+
+  const downloadFile = useCallback(async (id: string, filename?: string) => {
+    await api.downloadFile(id, filename)
   }, [])
 
-  const deleteConversation = useCallback(async (id: string) => {
-    try {
-      await api.deleteConversation(id)
-    } catch {
-      // Backend may not support deletion
-    }
-    setConversations(prev => {
-      const updated = prev.filter(c => c.id !== id)
-      localStorage.setItem('avynt_conversations', JSON.stringify(updated))
-      return updated
-    })
-    if (currentConversation?.id === id) {
-      setCurrentConversation(null)
-      setMessages([])
-    }
-  }, [currentConversation])
-
-  const toggleFavorite = useCallback(async (id: string) => {
-    try {
-      await api.updateConversation(id, { is_favorite: true })
-    } catch {
-      // Backend may not support
-    }
-    setConversations(prev =>
-      prev.map(c =>
-        c.id === id ? { ...c, is_favorite: !c.is_favorite } : c
-      )
-    )
-    localStorage.setItem('avynt_conversations', JSON.stringify(
-      prev.map(c => c.id === id ? { ...c, is_favorite: !c.is_favorite } : c)
-    ))
-  }, [])
-
-  const selectModel = useCallback((modelId: string) => {
-    setSelectedModel(modelId)
-    if (currentConversation) {
-      setCurrentConversation({ ...currentConversation, model: modelId })
-    }
-  }, [currentConversation])
-
-  const uploadFile = useCallback(async (file: File) => {
-    if (!currentConversation) {
-      throw new Error('Nenhuma conversa ativa')
-    }
-    return await api.uploadFile(file, currentConversation.id)
-  }, [currentConversation])
-
-  const downloadFile = useCallback(async (id: string) => {
-    await api.downloadFile(id)
-  }, [])
-
-  const saveConversation = useCallback(() => {
-    if (!currentConversation) return
-    const updated = conversations.map(c =>
-      c.id === currentConversation.id
-        ? { ...currentConversation, messages, updated_at: new Date().toISOString() }
-        : c
-    )
-    setConversations(updated)
-    localStorage.setItem('avynt_conversations', JSON.stringify(updated))
-  }, [currentConversation, messages, conversations])
+  const clearError = useCallback(() => setError(null), [])
 
   return (
-    <ChatContext.Provider value={{
-      conversations,
-      currentConversation,
-      messages,
-      isLoading,
-      error,
-      models,
-      selectedModel,
-      modelsLoading,
-      createConversation,
-      loadConversation,
-      sendMessage,
-      stopGeneration,
-      regenerateMessage,
-      editMessage,
-      deleteConversation,
-      toggleFavorite,
-      loadModels,
-      selectModel,
-      uploadFile,
-      downloadFile,
-      abortController: abortControllerRef.current,
-    }}
+    <ChatContext.Provider
+      value={{
+        conversations,
+        currentConversation,
+        messages,
+        isLoading,
+        error,
+        models,
+        selectedModel,
+        modelsLoading,
+        createConversation,
+        loadConversation,
+        renameConversation,
+        updateConversationSettings,
+        sendMessage,
+        stopGeneration,
+        regenerateMessage,
+        editMessage,
+        setMessageFeedback,
+        deleteConversation,
+        toggleFavorite,
+        loadModels,
+        selectModel,
+        downloadFile,
+        clearError,
+      }}
     >
       {children}
     </ChatContext.Provider>
@@ -425,9 +579,5 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 }
 
 export function useChat() {
-  const context = useContext(ChatContext)
-  if (!context) {
-    throw new Error('useChat must be used within ChatProvider')
-  }
-  return context
+  return useContext(ChatContext)
 }

@@ -1,13 +1,29 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" class="dark">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="AVYNT AI — Plataforma corporativa de inteligência artificial multiagente" />
-    <title>AVYNT AI - Plataforma de Inteligência Artificial</title>
+    <meta name="theme-color" content="#090d16" />
+    <meta name="description" content="AVYNT AI — Workspace corporativo de inteligência artificial multiagente com governança, modelos unificados e execução assistida." />
+    <title>AVYNT AI — Enterprise AI Workspace</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem('avynt_theme');
+          if (theme === 'light') {
+            document.documentElement.classList.remove('dark');
+          } else {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body>
+  <body class="antialiased selection:bg-avynt-500/30 selection:text-avynt-200">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
