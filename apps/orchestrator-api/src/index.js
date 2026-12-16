@@ -156,7 +156,7 @@ function authMiddleware(req, res, next) {
   }
 }
 
-function authAndCsrfMiddleware(req, res, next) {
+async function authAndCsrfMiddleware(req, res, next) {
   const auth = req.headers.authorization;
   if (!auth || !auth.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Token de autenticação necessário' });
@@ -182,19 +182,20 @@ function authAndCsrfMiddleware(req, res, next) {
   const tokenHash = Buffer.from(token).toString('base64');
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
-  pool.query(
-    'SELECT csrf_token FROM sessions WHERE token_hash = $1 AND expires_at > NOW()',
-    [tokenHash]
-  ).then(result => {
+  try {
+    const result = await pool.query(
+      'SELECT csrf_token FROM sessions WHERE token_hash = $1 AND expires_at > NOW()',
+      [tokenHash]
+    );
     if (result.rows.length === 0 || result.rows[0].csrf_token !== csrfToken) {
       const tokenHash2 = Buffer.from(token).toString('base64');
-      auditLog(null, 'csrf_invalid', 'security', `Requisição ${req.method} ${req.originalUrl} com CSRF token inválido (token_hash: ${tokenHash2})`);
+      await auditLog(null, 'csrf_invalid', 'security', `Requisição ${req.method} ${req.originalUrl} com CSRF token inválido (token_hash: ${tokenHash2})`);
       return res.status(403).json({ error: 'CSRF token inválido' });
     }
     next();
-  }).catch(() => {
+  } catch (e) {
     res.status(500).json({ error: 'Erro interno' });
-  });
+  }
 }
 
 function auditLog(userId, action, resource, details) {
