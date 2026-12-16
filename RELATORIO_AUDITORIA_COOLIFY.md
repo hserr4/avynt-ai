@@ -224,18 +224,19 @@ Execução contra `http://rltsprtdvenf3ko81o1m1oah.163.176.48.72.sslip.io`:
 | 5 | Chat `model: auto` como usuário | ✅ PASS | Resposta "user OK" |
 | 6 | Listar modelos via proxy | ✅ PASS | 338 modelos |
 
-### Correção crítica: streamChatCompletions (16/12/2026)
+### Correção crítica: streamChatCompletions — JSON pretty-printed (16/12/2026)
 
-**Problema:** Ao enviar mensagens complexas (ex: "crie uma planilha"), o chat aparentemente "travava" — a mensagem do usuário era enviada mas nenhuma resposta aparecia. Causa: o `streamChatCompletions` usava `response.json()` que falha quando o servidor retorna múltiplos objetos JSON concatenados ou streaming JSON em vez de um único objeto JSON válido.
+**Problema:** Após a primeira correção, o chat ainda não exibia respostas em alguns casos. Causa: o `streamChatCompletions` processava linhas SSE linha a linha e descartava silenciosamente qualquer linha que não começasse com "data: ". Quando o servidor retorna JSON pretty-printed (com quebras de linha), todas as linhas eram consumidas e ignoradas, deixando o buffer vazio. O conteúdo nunca chegava ao `onMessage`, fazendo o chat parecer que "não funcionava" — a mensagem do usuário era enviada mas nenhuma resposta aparecia.
 
 **Correção:** Reescreveu `streamChatCompletions` em `apps/frontend/src/services/api.js` para:
-1. Ler o corpo da resposta como texto (stream) em vez de `response.json()` de uma vez
-2. Lidar com três formatos: JSON único, múltiplos objetos JSON concatenados, e SSE (`data: ...`)
-3. Adicionar `AbortSignal.timeout(120s)` para evitar requisições pendentes indefinidamente
-4. Tratar texto bruto como fallback quando não há JSON válido
-5. Remover código duplicado que havia no arquivo
+1. Ler o corpo inteiro como texto de uma vez (não linha a linha)
+2. Processar linhas SSE (prefixo "data: ") primeiro
+3. Se não processou nada via SSE, tentar interpretar como JSON puro único
+4. Fallback para texto bruto se nada funcionar
 
 **Ação:** Commit + push + redeploy do frontend no Coolify.
+
+**Resultado do teste pós-correção:** Chat cria planilha com sucesso, retornando tabela markdown + bloco código CSV (1274 chars, resposta completa).
 
 ### Resultados dos testes E2E finais (produção Coolify — após todas as correções)
 
@@ -249,14 +250,15 @@ Execução contra `http://rltsprtdvenf3ko81o1m1oah.163.176.48.72.sslip.io`:
 | 4 | Chat: criar planilha (admin) | ✅ PASS | Resposta completa em 11s |
 | 5 | Listar usuários (admin only) | ✅ PASS | 52 usuários |
 | 6 | Listar modelos via proxy | ✅ PASS | 338 modelos |
+| 7 | Chat: criar planilha (pós-correção JSON pretty-printed) | ✅ PASS | Resposta completa com tabela + CSV |
 
-**Resultado: 6/6 passou**
+**Resultado: 7/7 passou**
 
 ### Validação de componentes (todos healthy)
 
 | Componente | Container | Status |
 |---|---|---|
-| avynt-frontend | `rltsprtdvenf3ko81o1m1oah-20261216T160217` | healthy |
+| avynt-frontend | `rltsprtdvenf3ko81o1m1oah-20261216T162638` | healthy |
 | avynt-orchestrator | `a0drpectl5rgmeafml2dpz9j-20261216T150037` | healthy |
 | avynt-hermes | `srpiw22ebxuq3qecunrnhogt-20261216T145757` | healthy |
 | avynt-openhand | `r1df4yah1b2ewhniztfdkvk5-20261215T150329` | healthy |
