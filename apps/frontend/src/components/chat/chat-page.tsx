@@ -62,6 +62,18 @@ export function ChatPage() {
   const activeAgentMode: AgentMode = currentConversation?.agentMode || 'direct'
   const activeAgentConfig = AGENT_MODES.find((a) => a.id === activeAgentMode) || AGENT_MODES[0]
 
+  // Mapeamento de modelo recomendado por agente
+  const AGENT_MODEL_MAP: Record<AgentMode, string> = {
+    direct: 'auto',
+    hermes: 'auto',
+    ruflo: 'auto',
+    openhands: 'auto',
+  }
+
+  const getRecommendedModel = (mode: AgentMode): string => {
+    return AGENT_MODEL_MAP[mode] || 'auto'
+  }
+
   const [draftSystemPrompt, setDraftSystemPrompt] = React.useState('')
   const [draftTemp, setDraftTemp] = React.useState(0.4)
   const [draftMaxTokens, setDraftMaxTokens] = React.useState(2048)
@@ -80,14 +92,16 @@ export function ChatPage() {
       createConversation({
         title: 'Nova conversa',
         agentMode: mode,
-        systemPrompt: cfg?.systemPrompt,
+        modelId: getRecommendedModel(mode),
       })
       return
     }
     updateConversationSettings(currentConversation.id, {
       agentMode: mode,
       systemPrompt: cfg?.systemPrompt || '',
+      model: getRecommendedModel(mode),
     })
+    selectModel(getRecommendedModel(mode))
     toast.success(`Modo alterado para ${cfg?.label}`)
   }
 

@@ -286,15 +286,20 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
       const activeModel = conv.model || selectedModel || 'auto'
 
-      try {
-        await api.streamChatCompletions(
-          {
-            model: activeModel,
-            messages: payloadMessages,
-            temperature: conv.temperature ?? 0.4,
-            max_tokens: conv.maxTokens ?? 2048,
-            stream: false,
-          },
+      const FALLBACK_MODELS = ['auto', 'nvidia/nemotron-3.5-lightning-30b-a3b']
+      let lastError: Error | null = null
+      let success = false
+
+      for (const model of [activeModel, ...FALLBACK_MODELS.filter(m => m !== activeModel)]) {
+        try {
+          await api.streamChatCompletions(
+            {
+              model,
+              messages: payloadMessages,
+              temperature: conv.temperature ?? 0.4,
+              max_tokens: conv.maxTokens ?? 2048,
+              stream: false,
+            },
           (chunk: any) => {
             const deltaText =
               chunk?.choices?.[0]?.delta?.content ??
@@ -351,10 +356,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           },
           controller.signal
         )
-      } catch (err: any) {
-        if (err?.name !== 'AbortError') {
-          setError(err?.message || 'Falha ao obter resposta do modelo')
-        }
+      }
+
+      if (!success && lastError) {
+        setError(lastError?.message || 'Falha ao obter resposta do modelo')
         setIsLoading(false)
         abortControllerRef.current = null
       }
