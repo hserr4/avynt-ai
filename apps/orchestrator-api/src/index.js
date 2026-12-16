@@ -213,10 +213,12 @@ async function freellmapiRequest(path, body) {
   const apiKey = process.env.FREELLMAPI_API_KEY;
   const headers = { 'Content-Type': 'application/json' };
   if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+  const timeoutMs = body && path.includes('chat') ? 120000 : 30000;
   const res = await fetch(`${base}${path}`, {
     method: body ? 'POST' : 'GET',
     headers,
-    body: body ? JSON.stringify(body) : undefined
+    body: body ? JSON.stringify(body) : undefined,
+    timeout: timeoutMs
   });
   if (!res.ok) throw new Error(`FreeLLMAPI error: ${res.status}`);
   return res.json();
