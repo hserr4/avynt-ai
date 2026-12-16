@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Copy, Code2, FileText, Image, Maximize, ExternalLink } from 'lucide-react'
-import { cn } from '../utils/cn'
+import { cn } from '../../utils/cn'
 
 interface MarkdownProps {
   content: string

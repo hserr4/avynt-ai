@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { cn } from '../utils/cn'
+import { cn } from '../../utils/cn'
 
 interface ScrollAreaProps extends React.HTMLAttributes<HTMLDivElement> {
   children?: React.ReactNode
@@ -32,7 +32,7 @@ export function ScrollArea({ className, children, orientation = 'vertical', ...p
             />
           </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

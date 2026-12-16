@@ -16,6 +16,9 @@ out/
 .env.*.local
 !.env.example
 
+# Lockfiles (não commitados - gerados localmente)
+package-lock.json
+
 # IDE
 .vscode/
 .idea/

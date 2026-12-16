@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { ScrollArea } from './scroll-area'
 import { Message } from './Message'
-import type { Message as MessageType } from '../types'
+import type { Message as MessageType } from '../../types'
 
 interface MessageListProps {
   messages: MessageType[]

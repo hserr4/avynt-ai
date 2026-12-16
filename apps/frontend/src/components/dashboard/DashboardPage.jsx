@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api } from '@/services/api'
-import { LayoutDashboard, MessageCircle, Bot, Task, Database, Shield, Activity, Users } from 'lucide-react'
+import { LayoutDashboard, MessageCircle, Bot, ListTodo, Database, Shield, Activity, Users } from 'lucide-react'
 import { cn } from '@/utils/cn'
 
 // Simple stat card
@@ -109,8 +109,8 @@ export default function DashboardPage() {
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <StatCard title="Usuários Totais" value={stats.totalUsers} icon={Users} trend="+12%" trendLabel="este mês" />
-        <StatCard title="Tarefas" value={stats.totalTasks} icon={Task} trend="+5%" trendLabel="pendentes" />
-        <StatCard title="Concluídas" value={stats.completedTasks} icon={Task} trend="+8%" trendLabel="esta semana" />
+        <StatCard title="Tarefas" value={stats.totalTasks} icon={ListTodo} trend="+5%" trendLabel="pendentes" />
+        <StatCard title="Concluídas" value={stats.completedTasks} icon={ListTodo} trend="+8%" trendLabel="esta semana" />
         <StatCard title="Agentes Ativos" value={stats.activeAgents} icon={Bot} trend="0%" trendLabel="alteração" />
         <StatCard title="Modelos" value={stats.modelsAvailable} icon={Database} trend="+2%" trendLabel="disponíveis" />
         <StatCard title="Status" value={stats.systemStatus === 'operational' ? 'Online' : 'Offline'} icon={Activity} trend="uptime: 99.9%" trendLabel="" />

@@ -1,4 +1,4 @@
-import { createBrowserRouter, RouterProvider } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom'
 import { Layout } from './components/layout/Layout'
 import LoginPage from './components/auth/LoginPage'
 import ChatPage from './components/chat/chat-page'
@@ -11,36 +11,39 @@ import AdminPage from './components/admin/AdminPage'
 import { AuthProvider } from './context/AuthContext'
 import { ChatProvider } from './context/ChatContext'
 
-function AppInner() {
-  const router = createBrowserRouter([
-    {
-      path: '/',
-      element: (
-        <AuthProvider>
-          <ChatProvider>
-            <Layout />
-          </ChatProvider>
-        </AuthProvider>
-      ),
-      children: [
-        { index: false, element: <NavigateToChat /> },
-        { path: 'dashboard', element: <DashboardPage /> },
-        { path: 'chat', element: <ChatPage /> },
-        { path: 'agents', element: <AgentsPage /> },
-        { path: 'tasks', element: <TasksPage /> },
-        { path: 'models', element: <ModelsPage /> },
-        { path: 'files', element: <FilesPage /> },
-        { path: 'admin', element: <AdminPage /> },
-      ],
-    },
-    { path: '/login', element: <LoginPage /> },
-  ])
-
-  return <RouterProvider router={router} />
-}
+const router = createBrowserRouter([
+  {
+    path: '/',
+    element: (
+      <ChatProvider>
+        <Layout />
+      </ChatProvider>
+    ),
+    children: [
+      { index: true, element: <NavigateToChat /> },
+      { path: 'dashboard', element: <DashboardPage /> },
+      { path: 'chat', element: <ChatPage /> },
+      { path: 'agents', element: <AgentsPage /> },
+      { path: 'tasks', element: <TasksPage /> },
+      { path: 'models', element: <ModelsPage /> },
+      { path: 'files', element: <FilesPage /> },
+      { path: 'admin', element: <AdminPage /> },
+    ],
+  },
+  { path: '/login', element: <LoginPage /> },
+])
 
 function NavigateToChat() {
-  return null
+  return <Navigate to="/chat" replace />
+}
+
+function AppInner() {
+  // AuthProvider no topo: LoginPage e Layout compartilham o mesmo contexto
+  return (
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>
+  )
 }
 
 export default AppInner

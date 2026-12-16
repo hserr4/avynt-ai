@@ -1,8 +1,8 @@
 import * as React from 'react'
-import { Send, Paperclip, Stop, Maximize, Attach } from 'lucide-react'
-import { Button } from './index'
-import { Textarea } from './index'
-import { cn } from '../utils/cn'
+import { Send, Paperclip, Maximize, Attach } from 'lucide-react'
+import { Button } from '../ui'
+import { Textarea } from '../ui'
+import { cn } from '../../utils/cn'
 
 interface MessageInputProps {
   value: string

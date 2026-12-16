@@ -20,6 +20,7 @@ const swaggerOptions = require('../docs/swagger/swagger');
 const swaggerSpec = swaggerJsdoc(swaggerOptions);
 
 const app = express();
+app.set('trust proxy', 1); // atrás do Traefik/Coolify — X-Forwarded-For válido
 const PORT = process.env.ORCHESTRATOR_PORT || 3000;
 const JWT_SECRET = process.env.NEXTAUTH_SECRET || 'dev-secret-change-me';
 const DATABASE_URL = process.env.DATABASE_URL;

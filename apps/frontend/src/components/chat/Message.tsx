@@ -1,9 +1,9 @@
 import * as React from 'react'
-import { Copy, Edit, Trash2, RefreshCw, ThumbsUp, ThumbsDown, Loader2, FileText, Code2, FileImage, FileSpreadsheet, FileDocument, FilePresentation } from 'lucide-react'
-import { Markdown } from './markdown'
-import { Button } from './index'
-import { cn } from '../utils/cn'
-import type { Message, Artifact } from '../types'
+import { Copy, Edit, Trash2, RefreshCw, ThumbsUp, ThumbsDown, Loader2, FileText, Code2, FileImage, FileSpreadsheet, Presentation } from 'lucide-react'
+import { Markdown } from '../ui/markdown'
+import { Button } from '../ui'
+import { cn } from '../../utils/cn'
+import type { Message, Artifact } from '../../types'
 
 interface MessageProps {
   message: Message
@@ -18,8 +18,8 @@ const ICON_MAP: Record<string, React.ElementType> = {
   'text': FileText,
   'code': Code2,
   'spreadsheet': FileSpreadsheet,
-  'document': FileDocument,
-  'presentation': FilePresentation,
+  'document': FileText,
+  'presentation': Presentation,
   'image': FileImage,
   'file': FileText,
 }
@@ -71,7 +71,7 @@ export function Message({ message, isStreaming = false, onCopy, onRegenerate, on
         })}
       </div>
     )
-  })
+  }
 
   return (
     <div className={cn(
@@ -110,7 +110,7 @@ export function Message({ message, isStreaming = false, onCopy, onRegenerate, on
               <>
                 <Button size="smIcon" variant="ghost" onClick={() => handleCopy()} title="Copiar">
                   {copied ? (
-                    <svg class="w-4 h-4 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                    <svg className="w-4 h-4 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7"></path></svg>
                   ) : (
                     <Copy size={14} />
                   )}
@@ -148,3 +148,5 @@ export function Message({ message, isStreaming = false, onCopy, onRegenerate, on
     {renderArtifacts()}
   </div>
 )
+
+}

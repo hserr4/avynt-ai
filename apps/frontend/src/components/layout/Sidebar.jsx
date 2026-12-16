@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Menu, X, Sun, Moon, LayoutDashboard, MessageCircle, Bot, Task, FileText, Database, Shield, LogOut, Settings } from 'lucide-react'
+import { Menu, X, Sun, Moon, LayoutDashboard, MessageCircle, Bot, ListTodo, FileText, Database, Shield, LogOut, Settings } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { cn } from '../../utils/cn'
@@ -8,7 +8,7 @@ const navItems = [
   { name: 'Dashboard', href: '/', icon: LayoutDashboard },
   { name: 'Chat', href: '/chat', icon: MessageCircle },
   { name: 'Agentes', href: '/agents', icon: Bot },
-  { name: 'Tarefas', href: '/tasks', icon: Task },
+  { name: 'Tarefas', href: '/tasks', icon: ListTodo },
   { name: 'Modelos', href: '/models', icon: Database },
   { name: 'Arquivos', href: '/files', icon: FileText },
 ]

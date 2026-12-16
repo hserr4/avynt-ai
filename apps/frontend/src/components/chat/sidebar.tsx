@@ -1,8 +1,8 @@
 import * as React from 'react'
 import { Search, Clock, Star, Folder, Trash2, Plus, ChevronLeft, Settings, LogOut, MessageCircle } from 'lucide-react'
-import { Button } from './index'
-import { cn } from '../utils/cn'
-import type { Conversation } from '../types'
+import { Button } from '../ui'
+import { cn } from '../../utils/cn'
+import type { Conversation } from '../../types'
 
 interface SidebarProps {
   conversations: Conversation[]

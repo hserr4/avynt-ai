@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Brain, RefreshCw } from 'lucide-react'
-import { Button } from './index'
-import type { Model } from '../types'
+import { Button } from '../ui'
+import type { Model } from '../../types'
 
 interface ModelSelectorProps {
   models: Model[]
