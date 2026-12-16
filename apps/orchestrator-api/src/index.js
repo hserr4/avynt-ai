@@ -16,6 +16,7 @@ const { v4: uuidv4 } = require('uuid');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const Joi = require('joi');
 
 const swaggerOptions = require('../docs/swagger/swagger');
 const swaggerSpec = swaggerJsdoc(swaggerOptions);
@@ -173,6 +174,8 @@ function authAndCsrfMiddleware(req, res, next) {
 
   const csrfToken = req.headers['x-csrf-token'];
   if (!csrfToken) {
+    const tokenHash = Buffer.from(token).toString('base64');
+    await auditLog(null, 'csrf_missing', 'security', `Requisição ${req.method} ${req.originalUrl} sem CSRF token (token_hash: ${tokenHash})`);
     return res.status(403).json({ error: 'CSRF token necessário' });
   }
 
@@ -184,6 +187,8 @@ function authAndCsrfMiddleware(req, res, next) {
     [tokenHash]
   ).then(result => {
     if (result.rows.length === 0 || result.rows[0].csrf_token !== csrfToken) {
+      const tokenHash2 = Buffer.from(token).toString('base64');
+      auditLog(null, 'csrf_invalid', 'security', `Requisição ${req.method} ${req.originalUrl} com CSRF token inválido (token_hash: ${tokenHash2})`);
       return res.status(403).json({ error: 'CSRF token inválido' });
     }
     next();
@@ -205,7 +210,7 @@ function auditLog(userId, action, resource, details) {
 // ---------------------------------------------------------------------------
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 300,
+  max: 10,
   message: { error: 'Muitas tentativas. Tente novamente em 15 minutos.' }
 });
 
@@ -214,6 +219,63 @@ const apiLimiter = rateLimit({
   max: 100,
   message: { error: 'Limite de requisições excedido. Tente novamente em 15 minutos.' }
 });
+
+// ---------------------------------------------------------------------------
+// Validação Joi para rotas de entrada
+// ---------------------------------------------------------------------------
+const schemaLogin = Joi.object({
+  email: Joi.string().email().required(),
+  password: Joi.string().min(8).max(128).required(),
+});
+
+const schemaRegister = Joi.object({
+  email: Joi.string().email().required(),
+  password: Joi.string().min(8).max(128).required(),
+  name: Joi.string().max(255).optional().allow(''),
+});
+
+const schemaTask = Joi.object({
+  title: Joi.string().min(1).max(500).required(),
+  description: Joi.string().max(10000).optional().allow(''),
+});
+
+const schemaTaskStatus = Joi.object({
+  status: Joi.string().valid('pending', 'queued', 'running', 'waiting_approval', 'completed', 'failed', 'cancelled').required(),
+});
+
+const schemaChat = Joi.object({
+  model: Joi.string().min(1).required(),
+  messages: Joi.array().items(Joi.object({
+    role: Joi.string().valid('user', 'assistant', 'system').required(),
+    content: Joi.string().required(),
+  })).min(1).required(),
+  temperature: Joi.number().min(0).max(2).optional(),
+  max_tokens: Joi.number().min(1).max(32768).optional(),
+  stream: Joi.boolean().optional(),
+});
+
+const schemaApproval = Joi.object({
+  taskId: Joi.number().integer().positive().required(),
+  action: Joi.string().min(1).max(255).required(),
+});
+
+const schemaApprovalDecide = Joi.object({
+  decision: Joi.string().valid('approved', 'rejected').required(),
+});
+
+function validate(schema) {
+  return (req, res, next) => {
+    const { error, value } = schema.validate(req.body, { abortEarly: false });
+    if (error) {
+      return res.status(400).json({
+        error: 'Dados de entrada inválidos',
+        details: error.details.map(d => d.message)
+      });
+    }
+    req.body = value;
+    next();
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Upload directory
@@ -246,6 +308,7 @@ const upload = multer({
 // ---------------------------------------------------------------------------
 app.get('/health', async (req, res) => {
   let db = 'unknown';
+  let freellmapi = 'unknown';
   if (pool) {
     try {
       await pool.query('SELECT 1');
@@ -254,11 +317,26 @@ app.get('/health', async (req, res) => {
       db = 'error';
     }
   }
+  const freellmapiUrl = process.env.FREELLMAPI_URL || 'http://avynt-freellmapi:3001/v1';
+  try {
+    await fetch(`${freellmapiUrl}/models`, {
+      method: 'GET',
+      headers: {
+        ...(process.env.FREELLMAPI_API_KEY ? { Authorization: `Bearer ${process.env.FREELLMAPI_API_KEY}` } : {}),
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+    freellmapi = 'ok';
+  } catch (e) {
+    freellmapi = 'error';
+  }
+  const overall = db === 'ok' && freellmapi === 'ok' ? 'ok' : 'degraded';
   res.json({
     service: 'avynt-orchestrator-api',
-    status: 'ok',
+    status: overall,
     version: '1.0.0',
     database: db,
+    freellmapi: freellmapi,
     timestamp: new Date().toISOString()
   });
 });
@@ -285,7 +363,7 @@ async function freellmapiRequest(path, body) {
 // ---------------------------------------------------------------------------
 // Rotas: Autenticação
 // ---------------------------------------------------------------------------
-app.post('/api/v1/auth/register', authLimiter, async (req, res) => {
+app.post('/api/v1/auth/register', authLimiter, validate(schemaRegister), async (req, res) => {
   const { email, name, password } = req.body || {};
   if (!email || !password) {
     return res.status(400).json({ error: 'Email e senha são obrigatórios' });
@@ -324,17 +402,23 @@ app.post('/api/v1/auth/register', authLimiter, async (req, res) => {
   res.status(201).json({ user: { id: user.id, email: user.email, name: user.name, role: user.role }, token, csrfToken });
 });
 
-app.post('/api/v1/auth/login', authLimiter, async (req, res) => {
+app.post('/api/v1/auth/login', authLimiter, validate(schemaLogin), async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) return res.status(400).json({ error: 'Email e senha são obrigatórios' });
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
   const result = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
-  if (result.rows.length === 0) return res.status(401).json({ error: 'Credenciais inválidas' });
+  if (result.rows.length === 0) {
+    await auditLog(null, 'login_failed', 'security', `Tentativa de login com email inexistente: ${email}`);
+    return res.status(401).json({ error: 'Credenciais inválidas' });
+  }
 
   const user = result.rows[0];
   const valid = await bcrypt.compare(password, user.password_hash);
-  if (!valid) return res.status(401).json({ error: 'Credenciais inválidas' });
+  if (!valid) {
+    await auditLog(user.id, 'login_failed', 'security', `Tentativa de login com senha incorreta: ${email}`);
+    return res.status(401).json({ error: 'Credenciais inválidas' });
+  }
 
   const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: '7d' });
   const csrfToken = crypto.randomBytes(32).toString('hex');
@@ -375,7 +459,7 @@ app.get('/api/v1/users', authMiddleware, async (req, res) => {
 // ---------------------------------------------------------------------------
 // Rotas: Tarefas
 // ---------------------------------------------------------------------------
-app.post('/api/v1/tasks', authAndCsrfMiddleware, async (req, res) => {
+app.post('/api/v1/tasks', authAndCsrfMiddleware, validate(schemaTask), async (req, res) => {
   let { title, description } = req.body || {};
   if (title === undefined || title === null || title === '') {
     return res.status(400).json({ error: 'Título da tarefa é obrigatório' });
@@ -431,7 +515,7 @@ app.get('/api/v1/tasks/:id', authMiddleware, async (req, res) => {
   }
 });
 
-app.patch('/api/v1/tasks/:id/status', authAndCsrfMiddleware, async (req, res) => {
+app.patch('/api/v1/tasks/:id/status', authAndCsrfMiddleware, validate(schemaTaskStatus), async (req, res) => {
   const { status } = req.body || {};
   const validStatuses = ['pending', 'queued', 'running', 'waiting_approval', 'completed', 'failed', 'cancelled'];
   if (!status || !validStatuses.includes(status)) {
@@ -465,7 +549,7 @@ app.get('/api/v1/models', authMiddleware, async (req, res) => {
   }
 });
 
-app.post('/api/v1/chat/completions', authAndCsrfMiddleware, async (req, res) => {
+app.post('/api/v1/chat/completions', authAndCsrfMiddleware, validate(schemaChat), async (req, res) => {
   const { model, messages, ...rest } = req.body || {};
   if (!model || !messages) return res.status(400).json({ error: 'model e messages são obrigatórios' });
 
@@ -526,7 +610,7 @@ app.get('/api/v1/approvals', authMiddleware, async (req, res) => {
   res.json(result.rows);
 });
 
-app.post('/api/v1/approvals', authAndCsrfMiddleware, async (req, res) => {
+app.post('/api/v1/approvals', authAndCsrfMiddleware, validate(schemaApproval), async (req, res) => {
   const { taskId, action } = req.body || {};
   if (!taskId || !action) return res.status(400).json({ error: 'taskId e action são obrigatórios' });
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
@@ -544,7 +628,7 @@ app.post('/api/v1/approvals', authAndCsrfMiddleware, async (req, res) => {
   }
 });
 
-app.post('/api/v1/approvals/:id/decide', authAndCsrfMiddleware, async (req, res) => {
+app.post('/api/v1/approvals/:id/decide', authAndCsrfMiddleware, validate(schemaApprovalDecide), async (req, res) => {
   const { decision } = req.body || {}; // 'approved' ou 'rejected'
   if (!decision || !['approved', 'rejected'].includes(decision)) {
     return res.status(400).json({ error: 'Decisão inválida (approved/rejected)' });
@@ -576,6 +660,22 @@ app.get('/api/v1/audit', authMiddleware, async (req, res) => {
     'SELECT al.*, u.email FROM audit_log al LEFT JOIN users u ON al.user_id = u.id ORDER BY al.created_at DESC LIMIT 100'
   );
   res.json(result.rows);
+});
+
+app.post('/api/v1/admin/rotate-keys', authMiddleware, async (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Acesso restrito a administradores' });
+  }
+  if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
+
+  try {
+    // Invalida todas as sessões ativas, forçando novo login
+    await pool.query('DELETE FROM sessions');
+    await auditLog(req.user.id, 'rotate_keys', 'security', 'Rotação de chaves: todas as sessões invalidadas');
+    res.json({ message: 'Chaves rotacionadas. Todas as sessões foram invalidadas. Faça login novamente.' });
+  } catch (e) {
+    res.status(500).json({ error: 'Erro ao rotacionar chaves' });
+  }
 });
 
 // ---------------------------------------------------------------------------
