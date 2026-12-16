@@ -12,6 +12,7 @@ import css from 'highlight.js/lib/languages/css'
 import yaml from 'highlight.js/lib/languages/yaml'
 import markdownLang from 'highlight.js/lib/languages/markdown'
 import { Check, Copy, PanelRightOpen } from 'lucide-react'
+import DOMPurify from 'dompurify'
 import { cn } from '../../utils/cn'
 
 hljs.registerLanguage('javascript', javascript)
@@ -266,7 +267,9 @@ export function Markdown({ content, className, onOpenArtifact }: MarkdownProps) 
         return (
           <div
             key={`md-${i}`}
-            dangerouslySetInnerHTML={{ __html: renderSafeMarkdown(seg.text) }}
+            dangerouslySetInnerHTML={{
+              __html: DOMPurify.sanitize(renderSafeMarkdown(seg.text)),
+            }}
           />
         )
       })}
