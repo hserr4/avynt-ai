@@ -314,8 +314,12 @@ app.get('/api/v1/users', authMiddleware, async (req, res) => {
 // Rotas: Tarefas
 // ---------------------------------------------------------------------------
 app.post('/api/v1/tasks', authMiddleware, async (req, res) => {
-  const { title, description } = req.body || {};
-  if (!title || typeof title !== 'string') return res.status(400).json({ error: 'Título da tarefa é obrigatório' });
+  let { title, description } = req.body || {};
+  if (title === undefined || title === null || title === '') {
+    return res.status(400).json({ error: 'Título da tarefa é obrigatório' });
+  }
+  if (typeof title === 'number' || typeof title === 'boolean') title = String(title);
+  if (typeof title !== 'string') return res.status(400).json({ error: 'Título da tarefa é obrigatório' });
   if (!pool) return res.status(500).json({ error: 'Banco não disponível' });
 
   try {
