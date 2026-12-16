@@ -6,6 +6,7 @@ COPY package.json ./
 RUN apk add --no-cache wget && npm install --production
 
 COPY src ./src
+COPY docs ./docs
 
 ENV NODE_ENV=production
 ENV PORT=3000
